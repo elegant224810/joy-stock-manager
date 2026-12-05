@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en" data-theme="antigem-midnight">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#080a10">
+  <title>JOY STOCK MANAGER</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+      </div>
+      <div>
+        <small>SHOP INVENTORY</small>
+        <h1>JOY <span>STOCK</span></h1>
+      </div>
+    </div>
+    <div class="header-actions">
+      <select id="themeSelect" class="theme-select" aria-label="Select theme">
+        <option value="antigem-midnight">AntiGem Midnight</option>
+        <option value="antigem-emerald">AntiGem Emerald</option>
+        <option value="antigem-nebula">AntiGem Nebula</option>
+        <option value="antigem-light">AntiGem Daylight</option>
+        <option value="classic">Classic Navy</option>
+      </select>
+    </div>
+  </header>
+
+  <main id="appMain">
+    <!-- 1. DASHBOARD -->
+    <section id="view-dashboard" class="view active">
+      <div class="view-head">
+        <div>
+          <small>OVERVIEW</small>
+          <h2>Dashboard</h2>
+        </div>
+        <div class="head-btns">
+          <button type="button" class="secondary btn-sm" id="dashScanBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+            Scan
+          </button>
+          <button type="button" class="primary btn-sm" id="dashAddBtn">＋ Add</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <article class="kpi-card">
+          <span class="kpi-label">Total Products</span>
+          <b id="kpiProducts">0</b>
+          <small id="kpiCategoriesMeta">0 categories</small>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Stock Quantity</span>
+          <b id="kpiQty">0</b>
+          <small id="kpiLowMeta">0 low stock</small>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Purchase Value</span>
+          <b id="kpiPurchase">₹0</b>
+          <small>Cost basis</small>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Est. Selling Value</span>
+          <b id="kpiSelling">₹0</b>
+          <small>Retail value</small>
+        </article>
+        <article class="kpi-card accent">
+          <span class="kpi-label">Potential Profit</span>
+          <b id="kpiProfit">₹0</b>
+          <small id="kpiMargin">0% margin</small>
+        </article>
+      </div>
+
+      <div class="dash-grid">
+        <article class="card">
+          <div class="card-head">
+            <h3>Stock Health &amp; Value</h3>
+            <button type="button" class="link-btn" data-nav="reports">Full analytics →</button>
+          </div>
+          <div id="dashAnalytics" class="chart-wrap"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h3>Stock Alerts</h3>
+            <button type="button" class="link-btn" id="viewAlertsBtn">View all →</button>
+          </div>
+          <div id="dashAlerts" class="alert-list"></div>
+        </article>
+      </div>
+
+      <article class="card">
+        <div class="card-head">
+          <h3>Recent Transactions</h3>
+          <div class="head-btns">
+            <button type="button" class="secondary btn-xs" data-nav="purchases">＋ Purchase</button>
+            <button type="button" class="primary btn-xs" data-nav="sales">＋ Sale</button>
+          </div>
+        </div>
+        <div id="dashTxList" class="tx-list"></div>
+      </article>
+    </section>
+
+    <!-- 2. PRODUCTS -->
+    <section id="view-products" class="view">
+      <div class="view-head">
+        <div>
+          <small>CATALOG</small>
+          <h2>Products</h2>
+        </div>
+        <button type="button" class="primary btn-sm" id="prodAddBtn">＋ Add Product</button>
+      </div>
+
+      <div class="search-bar">
+        <div class="search-input-wrap">
+          <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="searchBox" placeholder="Search name, SKU, barcode, or supplier…" autocomplete="off">
+          <button type="button" id="clearSearchBtn" class="icon-btn hidden" aria-label="Clear search">✕</button>
+        </div>
+        <button type="button" id="prodScanBtn" class="primary scan-trigger">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+          <span>Scan</span>
+        </button>
+      </div>
+
+      <div class="toolbar">
+        <div class="chips" id="filterChips">
+          <button type="button" class="chip active" data-filter="all">All</button>
+          <button type="button" class="chip" data-filter="in">In stock</button>
+          <button type="button" class="chip" data-filter="low">Low stock</button>
+          <button type="button" class="chip" data-filter="out">Out of stock</button>
+          <button type="button" class="chip" data-filter="barcode">Barcode</button>
+        </div>
+        <div class="toolbar-selects">
+          <select id="categoryFilter" aria-label="Filter by category">
+            <option value="">All categories</option>
+          </select>
+          <select id="sortSelect" aria-label="Sort products">
+            <option value="newest">Newest</option>
+            <option value="name">Name A–Z</option>
+            <option value="low-qty">Lowest stock</option>
+            <option value="high-price">Highest price</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="barcodeMatchBanner" class="match-banner hidden"></div>
+      <div id="emptyState" class="empty hidden">
+        <p>No products match your filter. Add a product, scan a barcode, or load sample shop data.</p>
+        <button type="button" id="loadSampleBtn" class="secondary">Load sample shop items</button>
+      </div>
+      <div id="productList" class="product-grid"></div>
+    </section>
+
+    <!-- 3. SCANNER -->
+    <section id="view-scanner" class="view">
+      <div class="view-head">
+        <div>
+          <small>BARCODE &amp; QR</small>
+          <h2>Scan &amp; Lookup</h2>
+        </div>
+      </div>
+
+      <div class="mode-switch" role="group" aria-label="Scanner mode">
+        <button type="button" class="mode-btn active" data-mode="search">Search inventory</button>
+        <button type="button" class="mode-btn" data-mode="sale">Quick sell</button>
+        <button type="button" class="mode-btn" data-mode="form">Fill item form</button>
+      </div>
+
+      <div class="card">
+        <div class="scanner">
+          <video id="video" playsinline muted></video>
+          <div class="frame"></div>
+          <div id="scanMessage" class="message">Camera is off</div>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary" id="startScan">Start camera</button>
+          <button type="button" class="secondary" id="stopScan" disabled>Stop camera</button>
+        </div>
+        <form id="manualBarcodeForm" class="manual-lookup">
+          <input id="manualBarcodeInput" placeholder="Type or scan with USB/Bluetooth reader…" autocomplete="off">
+          <button type="submit" class="primary">Lookup</button>
+        </form>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <div class="scanresult-head">
+          <div>
+            <small>LAST SCANNED CODE</small>
+            <b id="scanResult" class="mono">—</b>
+          </div>
+          <button type="button" id="useBarcode" class="secondary btn-sm" disabled>Use in item form</button>
+        </div>
+        <div id="scanLookupResult" style="margin-top:12px"></div>
+      </div>
+    </section>
+
+    <!-- 4. SALES -->
+    <section id="view-sales" class="view">
+      <div class="view-head">
+        <div>
+          <small>POINT OF SALE</small>
+          <h2>Sales</h2>
+        </div>
+        <button type="button" class="secondary btn-sm" id="saleScanBtn">Scan to Sell</button>
+      </div>
+
+      <div class="kpi-grid two-col">
+        <article class="kpi-card">
+          <span class="kpi-label">Total Sales Revenue</span>
+          <b id="salesRevTotal">₹0</b>
+          <small id="salesCountMeta">0 orders</small>
+        </article>
+        <article class="kpi-card accent">
+          <span class="kpi-label">Realized Profit</span>
+          <b id="salesProfitTotal">₹0</b>
+          <small>Based on buy cost</small>
+        </article>
+      </div>
+
+      <article class="card">
+        <h3>Record a Sale</h3>
+        <form id="saleForm" class="stack-form">
+          <div class="two">
+            <label>Product *
+              <select id="saleItemSelect" required></select>
+            </label>
+            <label>Date *
+              <input id="saleDate" type="date" required>
+            </label>
+          </div>
+          <div class="three">
+            <label>Quantity *
+              <input id="saleQty" type="number" min="1" step="1" value="1" required>
+            </label>
+            <label>Unit Sell Price (₹) *
+              <input id="salePrice" type="number" min="0" step="0.01" required>
+            </label>
+            <label>Customer / Note
+              <input id="saleParty" placeholder="Walk-in customer">
+            </label>
+          </div>
+          <div class="form-footer">
+            <span id="salePreview" class="hint">Total: ₹0</span>
+            <button type="submit" class="primary">Complete Sale</button>
+          </div>
+        </form>
+      </article>
+
+      <article class="card" style="margin-top:12px">
+        <div class="card-head">
+          <h3>Sales History</h3>
+        </div>
+        <div id="salesHistoryList" class="tx-list"></div>
+      </article>
+    </section>
+
+    <!-- 5. PURCHASES -->
+    <section id="view-purchases" class="view">
+      <div class="view-head">
+        <div>
+          <small>RESTOCKING</small>
+          <h2>Purchases</h2>
+        </div>
+      </div>
+
+      <article class="card">
+        <h3>Record Stock Purchase</h3>
+        <form id="purchaseForm" class="stack-form">
+          <div class="two">
+            <label>Product *
+              <select id="purchaseItemSelect" required></select>
+            </label>
+            <label>Supplier
+              <input id="purchaseSupplier" list="supplierDatalist" placeholder="Supplier name">
+            </label>
+          </div>
+          <div class="three">
+            <label>Quantity *
+              <input id="purchaseQty" type="number" min="1" step="1" value="1" required>
+            </label>
+            <label>Unit Buy Price (₹) *
+              <input id="purchaseCost" type="number" min="0" step="0.01" required>
+            </label>
+            <label>Date *
+              <input id="purchaseTxDate" type="date" required>
+            </label>
+          </div>
+          <div class="form-footer">
+            <span id="purchasePreview" class="hint">Total: ₹0</span>
+            <button type="submit" class="primary">Add Stock</button>
+          </div>
+        </form>
+      </article>
+
+      <article class="card" style="margin-top:12px">
+        <div class="card-head">
+          <h3>Purchase History</h3>
+          <b id="purchasesTotalSpent">₹0</b>
+        </div>
+        <div id="purchasesHistoryList" class="tx-list"></div>
+      </article>
+    </section>
+
+    <!-- 6. CATEGORIES -->
+    <section id="view-categories" class="view">
+      <div class="view-head">
+        <div>
+          <small>ORGANIZATION</small>
+          <h2>Categories</h2>
+        </div>
+      </div>
+
+      <article class="card">
+        <form id="categoryForm" class="inline-form">
+          <input id="newCategoryName" placeholder="New category name (e.g. Cables, Audio, Batteries)…" maxlength="40" required>
+          <button type="submit" class="primary">Add Category</button>
+        </form>
+      </article>
+
+      <div id="categoryList" class="entity-grid" style="margin-top:12px"></div>
+    </section>
+
+    <!-- 7. SUPPLIERS -->
+    <section id="view-suppliers" class="view">
+      <div class="view-head">
+        <div>
+          <small>VENDORS</small>
+          <h2>Suppliers</h2>
+        </div>
+        <button type="button" class="primary btn-sm" id="toggleSupplierFormBtn">＋ Add Supplier</button>
+      </div>
+
+      <article id="supplierFormCard" class="card hidden" style="margin-bottom:12px">
+        <h3 id="supplierFormTitle">Add Supplier</h3>
+        <form id="supplierForm" class="stack-form">
+          <input type="hidden" id="supplierEditId">
+          <div class="two">
+            <label>Supplier Name *
+              <input id="supName" required maxlength="80" placeholder="e.g. Metro Wholesale">
+            </label>
+            <label>Phone
+              <input id="supPhone" placeholder="+91 98765 43210">
+            </label>
+          </div>
+          <div class="two">
+            <label>Email
+              <input id="supEmail" type="email" placeholder="orders@supplier.com">
+            </label>
+            <label>Notes
+              <input id="supNotes" placeholder="Payment terms, delivery days…">
+            </label>
+          </div>
+          <div class="actions">
+            <button type="submit" class="primary">Save Supplier</button>
+            <button type="button" class="secondary" id="cancelSupplierBtn">Cancel</button>
+          </div>
+        </form>
+      </article>
+
+      <div id="supplierList" class="entity-grid"></div>
+    </section>
+
+    <!-- 8. REPORTS & BACKUP -->
+    <section id="view-reports" class="view">
+      <div class="view-head">
+        <div>
+          <small>ANALYTICS &amp; DATA</small>
+          <h2>Reports &amp; Backup</h2>
+        </div>
+        <button type="button" class="secondary btn-sm" id="exportCsvBtn">Export CSV</button>
+      </div>
+
+      <div class="dash-grid">
+        <article class="card">
+          <h3>Category Value Distribution</h3>
+          <div id="reportCategoryChart" class="chart-wrap"></div>
+        </article>
+        <article class="card">
+          <h3>Top Profit Potential Items</h3>
+          <div id="reportProfitChart" class="chart-wrap"></div>
+        </article>
+      </div>
+
+      <article class="card" style="margin-top:12px">
+        <h3>Backup &amp; Restore</h3>
+        <p class="hint">Local-first storage (`joy-stock-manager-v1`). Download regular JSON backups or sync with your Google Drive app data.</p>
+        <div class="actions">
+          <button type="button" class="primary" id="downloadBackup">Download JSON Backup</button>
+          <label class="file-btn secondary">
+            Restore JSON Backup
+            <input id="restoreFile" type="file" accept="application/json,.json" hidden>
+          </label>
+        </div>
+        <hr>
+        <h3>Google Drive Backup</h3>
+        <label>Google OAuth Client ID
+          <input id="googleClientId" placeholder="xxxxx.apps.googleusercontent.com">
+        </label>
+        <div class="actions">
+          <button type="button" class="primary" id="connectDrive">Connect Google Drive</button>
+          <button type="button" class="secondary" id="driveBackup" disabled>Back up now</button>
+        </div>
+        <p id="driveStatus" class="hint" style="margin-top:8px">Not connected.</p>
+      </article>
+    </section>
+
+    <!-- 9. ADD / EDIT PRODUCT -->
+    <section id="view-add" class="view">
+      <div class="view-head">
+        <div>
+          <small>PRODUCT DETAILS</small>
+          <h2 id="formTitle">Add New Product</h2>
+        </div>
+        <button type="button" class="secondary btn-sm" id="cancelEdit">Cancel</button>
+      </div>
+
+      <article class="card">
+        <form id="itemForm" class="stack-form">
+          <input type="hidden" id="itemId">
+          <div class="img-upload-row">
+            <div id="imagePreviewBox" class="img-preview">
+              <span>No Image</span>
+            </div>
+            <div class="img-upload-controls">
+              <label>Product Image (Upload or URL)
+                <input id="imageUrl" placeholder="Paste image URL or upload below">
+              </label>
+              <div class="actions" style="margin-top:6px">
+                <label class="file-btn secondary btn-sm">
+                  Upload Photo
+                  <input id="imageFile" type="file" accept="image/*" hidden>
+                </label>
+                <button type="button" id="clearImageBtn" class="secondary btn-sm">Remove</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="two">
+            <label>Product Name *
+              <input id="name" required maxlength="100" placeholder="e.g. USB-C Fast Cable">
+            </label>
+            <label>SKU
+              <input id="sku" maxlength="40" placeholder="Auto-generated if blank">
+            </label>
+          </div>
+
+          <div class="two">
+            <label>Barcode
+              <div class="input-with-btn">
+                <input id="barcode" placeholder="Scan or type barcode">
+                <button type="button" id="scanForFormBtn" class="secondary">Scan</button>
+              </div>
+            </label>
+            <label>Category
+              <input id="category" list="categoryDatalist" placeholder="e.g. Accessories">
+            </label>
+          </div>
+
+          <div class="two">
+            <label>Purchase Date *
+              <input id="purchaseDate" type="date" required>
+            </label>
+            <label>Supplier
+              <input id="supplier" list="supplierDatalist" placeholder="Supplier / shop name">
+            </label>
+          </div>
+
+          <div class="three">
+            <label>Buy Price (₹) *
+              <input id="buyPrice" type="number" min="0" step="0.01" required>
+            </label>
+            <label>Selling Price (₹) *
+              <input id="sellPrice" type="number" min="0" step="0.01" required>
+            </label>
+            <label>Quantity *
+              <input id="quantity" type="number" min="0" step="1" required value="1">
+            </label>
+          </div>
+
+          <div class="two">
+            <label>Market / Replacement Value (₹)
+              <input id="marketPrice" type="number" min="0" step="0.01" placeholder="Optional">
+            </label>
+            <label>Low-Stock Alert Threshold
+              <input id="minStock" type="number" min="0" step="1" value="5">
+            </label>
+          </div>
+
+          <div class="actions">
+            <button type="submit" class="primary">Save Product</button>
+          </div>
+        </form>
+      </article>
+    </section>
+  </main>
+
+  <datalist id="categoryDatalist"></datalist>
+  <datalist id="supplierDatalist"></datalist>
+
+  <!-- BOTTOM NAVIGATION BAR -->
+  <nav class="bottom-nav" aria-label="Main navigation">
+    <button type="button" class="bnav-item active" data-nav="dashboard">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+      <span>Home</span>
+    </button>
+    <button type="button" class="bnav-item" data-nav="products">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+      <span>Products</span>
+    </button>
+    <button type="button" class="bnav-scan" data-nav="scanner" aria-label="Scan barcode">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+      <span>Scan</span>
+    </button>
+    <button type="button" class="bnav-item" data-nav="sales">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+      <span>Sales</span>
+    </button>
+    <button type="button" class="bnav-item" id="moreMenuBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+      <span>More</span>
+    </button>
+  </nav>
+
+  <!-- MORE NAVIGATION SHEET -->
+  <dialog id="moreDialog" class="sheet-dialog">
+    <div class="head">
+      <h3>Shop Management</h3>
+      <button type="button" id="closeMoreBtn" class="secondary btn-xs">✕</button>
+    </div>
+    <div class="more-grid">
+      <button type="button" class="more-tile" data-nav="categories">
+        <b>Categories</b>
+        <span>Group products</span>
+      </button>
+      <button type="button" class="more-tile" data-nav="suppliers">
+        <b>Suppliers</b>
+        <span>Vendor directory</span>
+      </button>
+      <button type="button" class="more-tile" data-nav="purchases">
+        <b>Purchases</b>
+        <span>Restock &amp; costs</span>
+      </button>
+      <button type="button" class="more-tile" data-nav="reports">
+        <b>Reports &amp; Backup</b>
+        <span>Charts, CSV &amp; Drive</span>
+      </button>
+    </div>
+  </dialog>
+
+  <!-- PRODUCT DETAIL MODAL -->
+  <dialog id="detailDialog">
+    <div class="head">
+      <h2 id="detailName" style="margin:0">Product</h2>
+      <button type="button" id="closeDetail" class="secondary btn-xs" aria-label="Close">✕</button>
+    </div>
+    <div id="detailBody"></div>
+    <div class="actions">
+      <button type="button" id="detailSellBtn" class="primary">Record Sale</button>
+      <button type="button" id="detailPurchaseBtn" class="secondary">Restock</button>
+      <button type="button" id="editDetail" class="secondary">Edit</button>
+      <button type="button" id="deleteDetail" class="danger">Delete</button>
+    </div>
+  </dialog>
+
+  <!-- CONFIRMATION MODAL -->
+  <dialog id="confirmDialog">
+    <h3 id="confirmTitle" style="margin-top:0">Confirm</h3>
+    <p id="confirmMessage" class="hint"></p>
+    <div class="actions">
+      <button type="button" id="confirmCancel" class="secondary">Cancel</button>
+      <button type="button" id="confirmOk" class="danger">Confirm</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

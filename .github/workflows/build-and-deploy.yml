@@ -1,0 +1,62 @@
+name: Build APK & Deploy Pages
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  deploy-pages:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Pages site
+        run: |
+          mkdir -p _site
+          cp index.html styles.css app.js sw.js manifest.webmanifest icon.svg _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - name: Copy web assets into Android app
+        run: |
+          mkdir -p android/app/src/main/assets/www
+          cp index.html styles.css app.js sw.js manifest.webmanifest icon.svg android/app/src/main/assets/www/
+      - name: Build Debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk JOY-STOCK-MANAGER.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JOY-STOCK-MANAGER-apk
+          path: JOY-STOCK-MANAGER.apk
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0-${{ github.run_number }}
+          name: JOY STOCK MANAGER v2.0 (#${{ github.run_number }})
+          files: JOY-STOCK-MANAGER.apk
