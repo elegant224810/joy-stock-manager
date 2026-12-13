@@ -58,6 +58,6 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0-${{ github.run_number }}
-          name: JOY STOCK MANAGER v3.0 (#${{ github.run_number }})
+          tag_name: v4.0-${{ github.run_number }}
+          name: JOY STOCK MANAGER v4.0 (#${{ github.run_number }})
           files: JOY-STOCK-MANAGER.apk

@@ -4,7 +4,7 @@
 (function (global) {
   'use strict';
 
-  const S = global.JoyState || require('./state.js');
+  const S = global.JoyState || require('./db.js');
 
   let stream = null;
   let scanTimer = null;

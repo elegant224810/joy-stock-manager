@@ -906,6 +906,22 @@ dialog::backdrop { background: var(--overlay); backdrop-filter: blur(3px); -webk
 .inv-totals-sm > div { display: flex; justify-content: space-between; }
 .inv-grand-sm { font-weight: 800; font-size: 13px; border-top: 1px dashed #888; padding-top: 3px; margin-top: 2px; }
 
+/* V4 App Lock Overlay & AI Assistant */
+.lock-overlay {
+  position: fixed; inset: 0; z-index: 300;
+  display: grid; place-items: center; padding: 18px;
+  background: rgba(11, 11, 13, 0.94); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+}
+.lock-card {
+  width: min(92vw, 380px); padding: 24px 20px; text-align: center;
+  background: var(--card); border: 1px solid var(--gold-line); border-radius: 22px; box-shadow: var(--shadow-gold);
+}
+.ai-answer-box {
+  margin: 10px 0 0; padding: 12px; border-radius: 11px;
+  background: var(--surface); border: 1px solid var(--gold-line);
+  color: var(--text); font-family: inherit; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap;
+}
+
 /* ---------------------------- 17. RESPONSIVE ---------------------------- */
 @media (min-width: 560px) {
   .two { grid-template-columns: repeat(2, 1fr); }

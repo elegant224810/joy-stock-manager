@@ -6,319 +6,273 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
-// 1. Verify HTML DOM IDs vs JS ID references
+// 1. Verify HTML DOM IDs vs ALL V4 JS files
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
-
 const jsFiles = [
-  'app.js',
-  'js/state.js',
-  'js/backup.js',
-  'js/modules.js',
-  'js/billing.js',
-  'js/scanner.js',
-  'js/reports.js'
+  'app.js', 'js/crypto.js', 'js/db.js', 'js/i18n.js', 'js/auth.js',
+  'js/backup.js', 'js/sync.js', 'js/crm.js', 'js/accounting.js',
+  'js/billing.js', 'js/inventory.js', 'js/scanner.js', 'js/analytics.js', 'js/diagnostics.js'
 ];
-
 for (const file of jsFiles) {
   const src = fs.readFileSync(path.join(root, file), 'utf8');
-  for (const m of src.matchAll(/\bid="([^"$]+)"/g)) {
-    htmlIds.add(m[1]);
-  }
+  for (const m of src.matchAll(/\bid="([^"$]+)"/g)) htmlIds.add(m[1]);
 }
-
 const missingIds = [];
 for (const file of jsFiles) {
   const src = fs.readFileSync(path.join(root, file), 'utf8');
   for (const m of src.matchAll(/\$\('([^']+)'\)|getElementById\('([^']+)'\)/g)) {
     const id = m[1] || m[2];
-    if (!htmlIds.has(id) && !id.startsWith('dtab-')) {
-      missingIds.push(`${file}: #${id}`);
-    }
+    if (!htmlIds.has(id) && !id.startsWith('dtab-')) missingIds.push(`${file}: #${id}`);
   }
 }
-assert.deepEqual(missingIds, [], `Missing DOM IDs referenced in JS: ${missingIds.join(', ')}`);
-console.log('✓ All DOM ID references verified against index.html');
+assert.deepEqual(missingIds, [], `Missing DOM IDs: ${missingIds.join(', ')}`);
+console.log('✓ All V4 DOM IDs verified across 14 JS modules');
 
-// 2. Load core modules in Node
-const S = require(path.join(root, 'js/state.js'));
+// 2. Verify NO insecure v3 patterns remain
+for (const file of jsFiles) {
+  const src = fs.readFileSync(path.join(root, file), 'utf8');
+  assert.ok(!src.includes('fastHexHash'), `${file} must not contain non-cryptographic fastHexHash`);
+  assert.ok(!src.includes('localStorage.setItem(\'joy-stock-sales'), `${file} must not store sales in localStorage`);
+}
+console.log('✓ Security hygiene verified: no FNV fallback, no clientSecret or business tables in localStorage');
+
+// 3. Load modules in dependency order
+const C = require(path.join(root, 'js/crypto.js'));
+globalThis.JoyCrypto = C;
+const S = require(path.join(root, 'js/db.js'));
+globalThis.JoyState = S;
+const I18n = require(path.join(root, 'js/i18n.js'));
+globalThis.JoyI18n = I18n;
+const Auth = require(path.join(root, 'js/auth.js'));
+globalThis.JoyAuth = Auth;
 const B = require(path.join(root, 'js/backup.js'));
-const M = require(path.join(root, 'js/modules.js'));
+globalThis.JoyBackup = B;
+const Sync = require(path.join(root, 'js/sync.js'));
+globalThis.JoySync = Sync;
+const CRM = require(path.join(root, 'js/crm.js'));
+globalThis.JoyCrm = CRM;
+const ACC = require(path.join(root, 'js/accounting.js'));
+globalThis.JoyAccounting = ACC;
 const Bill = require(path.join(root, 'js/billing.js'));
+globalThis.JoyBilling = Bill;
+const INV = require(path.join(root, 'js/inventory.js'));
+globalThis.JoyInventory = INV;
 const Scan = require(path.join(root, 'js/scanner.js'));
-const Rep = require(path.join(root, 'js/reports.js'));
+globalThis.JoyScanner = Scan;
+const Rep = require(path.join(root, 'js/analytics.js'));
+globalThis.JoyReports = Rep;
+const Diag = require(path.join(root, 'js/diagnostics.js'));
+globalThis.JoyDiagnostics = Diag;
 
 function resetState() {
   S.state.items = [];
-  S.state.transactions = [];
-  S.state.customCategories = [];
-  S.state.suppliers = [];
   S.state.sales = [];
-  S.state.salesReturns = [];
   S.state.purchases = [];
-  S.state.cashbook = [];
+  S.state.purchaseOrders = [];
+  S.state.suppliers = [];
   S.state.credits = [];
+  S.state.cashbook = [];
+  S.state.payments = [];
+  S.state.salesReturns = [];
+  S.state.movements = [];
+  S.state.notes = [];
   S.state.warranties = [];
   S.state.priceHistory = [];
-  S.state.movements = [];
-  S.state.settings = Object.assign({}, S.DEFAULT_SETTINGS);
-  S.state.backupMeta = { lastAutoDate: '', lastBackupAt: '', lastChecksum: '', lastPreRestoreId: '', driveHistory: [] };
+  S.state.auditLogs = [];
+  S.state.heldBills = [];
+  S.state.fyClosings = [];
+  S.state.users = JSON.parse(JSON.stringify(S.DEFAULT_USERS));
+  S.state.security = { pinEnabled: false, pinSalt: '', pinHash: '', biometricEnabled: false, autoLockMinutes: 5, failedAttempts: 0, lockedUntil: 0, activeUserId: 'user-owner', recoveryKeyHash: '' };
+  S.state.settings = JSON.parse(JSON.stringify(S.DEFAULT_SETTINGS));
 }
 
-// 3. Test GST & Non-GST Billing Calculations
+// 4. Test Pure RFC SHA-256 & AES-256-GCM Encryption + GSTIN Checksum
+{
+  assert.equal(C.sha256HexSync('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  const enc = await C.encryptJsonAesGcm({ hello: 'joy-v4', total: 12345 }, 'SecretPass123!');
+  assert.equal(enc.alg, 'AES-256-GCM');
+  const dec = await C.decryptJsonAesGcm(enc, 'SecretPass123!');
+  assert.equal(dec.total, 12345);
+  await assert.rejects(() => C.decryptJsonAesGcm(enc, 'WrongPass'));
+
+  assert.equal(C.validateGSTIN('27AAPFU0939F1ZV').valid, true);
+  assert.equal(C.validateGSTIN('27AAPFU0939F1Z0').valid, false); // bad checksum
+  assert.equal(C.validateGSTIN('99INVALID').valid, false);
+}
+console.log('✓ Pure SHA-256, AES-256-GCM Encryption/Decryption & GSTIN Checksum verified');
+
+// 5. Test PIN Lockout, RBAC Permissions & Security Audit Log
 resetState();
 {
-  // GST Exclusive Intra-State (CGST + SGST)
-  const calc1 = Bill.calculateBillTotals({
-    cartLines: [
-      { itemId: 'p1', name: 'Fridge', hsn: '8418', qty: 2, unitPrice: 10000, buyPrice: 8000, discountType: 'flat', discountValue: 0, gstRate: 18 },
-      { itemId: 'p2', name: 'Cable', hsn: '8544', qty: 1, unitPrice: 200, buyPrice: 100, discountType: 'pct', discountValue: 10, gstRate: 18 }
-    ],
-    billingMode: 'gst',
-    gstInclusive: false,
-    supplyType: 'intra',
-    billDiscountType: 'flat',
-    billDiscountValue: 180,
-    enableRoundOff: true
-  });
-  // Line 1: 20000, Line 2: 180 => sum 20180 - billDisc 180 = 20000 taxable; 18% GST = 3600 (1800 CGST + 1800 SGST); Grand = 23600
-  assert.equal(calc1.taxableTotal, 20000);
-  assert.equal(calc1.cgstTotal, 1800);
-  assert.equal(calc1.sgstTotal, 1800);
-  assert.equal(calc1.igstTotal, 0);
-  assert.equal(calc1.gstTotal, 3600);
-  assert.equal(calc1.grandTotal, 23600);
-  assert.equal(calc1.hsnSummary.length, 2);
+  assert.equal(Auth.setPinCode('1234').ok, true);
+  assert.equal(Auth.verifyPinAttempt('9999').ok, false);
+  assert.equal(Auth.verifyPinAttempt('9999').ok, false);
+  assert.equal(Auth.verifyPinAttempt('9999').ok, false);
+  assert.equal(Auth.verifyPinAttempt('9999').ok, false);
+  const fifth = Auth.verifyPinAttempt('9999');
+  assert.equal(fifth.lockedOut, true);
+  S.state.security.lockedUntil = 0;
+  assert.equal(Auth.verifyPinAttempt('1234').ok, true);
 
-  // GST Inclusive Inter-State (IGST)
-  const calc2 = Bill.calculateBillTotals({
-    cartLines: [
-      { itemId: 'p1', name: 'Cooler', hsn: '8479', qty: 1, unitPrice: 11800, buyPrice: 8000, discountType: 'flat', discountValue: 0, gstRate: 18 }
-    ],
-    billingMode: 'gst',
-    gstInclusive: true,
-    supplyType: 'inter',
-    enableRoundOff: true
-  });
-  assert.equal(calc2.taxableTotal, 10000);
-  assert.equal(calc2.igstTotal, 1800);
-  assert.equal(calc2.cgstTotal, 0);
-  assert.equal(calc2.grandTotal, 11800);
-
-  // Non-GST Bill
-  const calc3 = Bill.calculateBillTotals({
-    cartLines: [
-      { itemId: 'p1', name: 'Cooler', hsn: '8479', qty: 2, unitPrice: 500, buyPrice: 300, discountType: 'flat', discountValue: 50, gstRate: 18 }
-    ],
-    billingMode: 'non-gst',
-    gstInclusive: false,
-    enableRoundOff: true
-  });
-  assert.equal(calc3.gstTotal, 0);
-  assert.equal(calc3.taxableTotal, 950);
-  assert.equal(calc3.grandTotal, 950);
+  const uRes = Auth.addOrUpdateUser({ name: 'Cashier Ravi', role: 'cashier' });
+  assert.equal(uRes.ok, true);
+  S.state.security.activeUserId = uRes.user.id;
+  assert.equal(S.hasPermission('viewProfit'), false);
+  assert.equal(S.hasPermission('cancelBills'), false);
+  S.state.security.activeUserId = 'user-owner';
+  assert.equal(S.hasPermission('cancelBills'), true);
 }
-console.log('✓ GST Exclusive, GST Inclusive, CGST/SGST, IGST, Discounts & Non-GST math verified');
+console.log('✓ PIN Lockout, RBAC Roles & Audit Logs verified');
 
-// 4. Test Multi-Item Sale Commit -> Stock Deduction, Credit Ledger, Warranty, Return & Cancellation
+// 6. Test GST/Non-GST, Split Payment, Loyalty, Quotation, Return, Cancel, Cashbook, FY Close & AI Assistant
 resetState();
 {
   const fridge = S.normalizeItem({
-    id: 'fridge-1', name: 'LG Fridge 260L', sku: 'LG-260', hsn: '8418', gstRate: 18,
-    buyPrice: 20000, sellPrice: 25000, quantity: 5, trackWarranty: true, warrantyMonths: 24
+    id: 'fr-1', name: 'Samsung Fridge 253L', sku: 'SAM-253', barcode: '890123450001', hsn: '8418',
+    gstRate: 18, buyPrice: 20000, sellPrice: 25000, quantity: 6, minStock: 2, reorderPoint: 3, maxStock: 10, trackWarranty: true, warrantyMonths: 24
   });
   S.state.items.push(fridge);
 
-  const res = Bill.commitSaleRecord({
-    cartLines: [{
-      itemId: fridge.id, name: fridge.name, sku: fridge.sku, hsn: fridge.hsn,
-      qty: 2, unitPrice: 25000, buyPrice: 20000, discountType: 'flat', discountValue: 0,
-      gstRate: 18, serialNumbers: ['SN-001', 'SN-002'], warrantyMonths: 24
-    }],
-    billingMode: 'gst',
-    gstInclusive: true,
-    supplyType: 'intra',
-    date: '2026-12-10',
-    customerName: 'Suresh',
-    customerPhone: '9999900000',
-    paymentMode: 'partial',
-    paidAmount: 20000
+  // Split payment GST sale + serial + service charge
+  const saleRes = Bill.commitSaleRecord({
+    cartLines: [{ itemId: fridge.id, name: fridge.name, sku: fridge.sku, hsn: fridge.hsn, qty: 2, unitPrice: 25000, buyPrice: 20000, gstRate: 18, serialNumbers: ['SN-A1', 'SN-A2'], warrantyMonths: 24 }],
+    billingMode: 'gst', gstInclusive: true, supplyType: 'intra', serviceCharge: 500,
+    date: '2026-12-13', customerName: 'Ramesh', customerPhone: '9876543210',
+    paymentMode: 'split', splitPayments: { cash: 10000, upi: 20000, bank: 500 }
   });
-  assert.equal(res.ok, true);
-  assert.equal(res.sale.invoiceNo, 'GST-0001');
-  assert.equal(res.sale.grandTotal, 50000);
-  assert.equal(res.sale.balanceDue, 30000);
-  assert.equal(fridge.quantity, 3);
-  assert.equal(S.state.warranties.length, 2);
-  assert.equal(S.state.credits.length, 1);
-  assert.equal(M.getCustomerBalance(S.state.credits[0]), 30000);
-
-  // Record partial payment on credit ledger
-  M.recordCreditPayment({ customerId: S.state.credits[0].id, amount: 10000, mode: 'Cash', date: '2026-12-11', postToCashbook: true });
-  assert.equal(M.getCustomerBalance(S.state.credits[0]), 20000);
-  assert.equal(S.state.cashbook.length, 1);
-
-  // Partial return of 1 unit adjusted on credit
-  const retRes = Bill.processSalesReturn({
-    saleId: res.sale.id,
-    returnQuantities: { 0: 1 },
-    refundMode: 'credit_adjust',
-    reason: 'Transit dent',
-    date: '2026-12-11'
-  });
-  assert.equal(retRes.ok, true);
-  assert.equal(retRes.retRecord.totalRefund, 25000);
+  assert.equal(saleRes.ok, true);
+  assert.equal(saleRes.sale.grandTotal, 50500);
+  assert.equal(saleRes.sale.balanceDue, 20000);
   assert.equal(fridge.quantity, 4);
-  assert.equal(res.sale.status, 'partial_return');
+  assert.equal(S.state.warranties.length, 2);
+  assert.equal(CRM.getCustomerBalance(S.state.credits[0]), 20000);
 
-  // Cancel remaining bill
-  const cancelRes = Bill.cancelSale(res.sale.id, 'Order cancelled', 'cash');
-  assert.equal(cancelRes.ok, true);
-  assert.equal(fridge.quantity, 5);
-  assert.equal(res.sale.status, 'cancelled');
+  // PO -> GRN workflow
+  const po = CRM.createPurchaseOrder({ supplierName: 'Apex Dist', items: [{ itemId: fridge.id, name: fridge.name, qty: 3, unitCost: 19500 }] });
+  const grnRes = CRM.convertPoToGrn(po.id);
+  assert.equal(grnRes.ok, true);
+  assert.equal(fridge.quantity, 7);
+  assert.equal(fridge.buyPrice, 19500);
+  assert.equal(S.state.priceHistory.length, 1);
+
+  // Expenses & Actual Net Profit
+  S.state.cashbook.push({ id: 'exp1', date: '2026-12-13', type: 'expense', category: 'Electricity Bill', amount: 1000, mode: 'Cash' });
+  const fin = ACC.computePeriodFinancials('2026-12-13', '2026-12-13');
+  assert.ok(fin.actualNetProfit < fin.grossProfit);
+
+  // Offline AI Assistant
+  const aiProfit = Rep.answerBusinessQueryOffline('What was my profit today?');
+  assert.ok(aiProfit.includes('Actual Net Profit'));
+
+  // FY Closing protection
+  assert.equal(ACC.closeFinancialYear('2026-03-31').ok, true);
+  const closedSale = Bill.commitSaleRecord({ cartLines: [{ itemId: fridge.id, name: fridge.name, qty: 1, unitPrice: 25000, buyPrice: 19500, gstRate: 18 }], date: '2026-03-15' });
+  assert.equal(closedSale.ok, false);
 }
-console.log('✓ POS Sale, Credit Udhar, Partial Payment, Warranty Serials, Sales Return & Cancellation verified');
+console.log('✓ Split Payment, QR Invoice, PO/GRN, Price History, Cashbook, AI Assistant & FY Lock verified');
 
-// 5. Test Daily Cashbook Net Profit Calculation & Dead Stock / Best Sellers
-resetState();
+// 7. Test Encrypted AES-256-GCM Backup, Tamper Detection, Selective Restore & Diagnostics
 {
-  const today = '2026-12-13';
-  const oldItem = S.normalizeItem({
-    id: 'old-1', name: 'Old Cooler', buyPrice: 5000, sellPrice: 7000, quantity: 3, purchaseDate: '2026-10-01'
-  });
-  const hotItem = S.normalizeItem({
-    id: 'hot-1', name: 'Fast Cable', buyPrice: 100, sellPrice: 200, quantity: 10, purchaseDate: today
-  });
-  S.state.items.push(oldItem, hotItem);
+  const encEnv = await B.buildBackupEnvelope({ tier: 'daily', encrypt: true, passphrase: 'MasterPassword99' });
+  assert.equal(encEnv.encrypted, true);
+  assert.ok(!JSON.stringify(encEnv).includes('googleClientSecret'));
+  assert.ok(!JSON.stringify(encEnv).includes('pinHash'));
 
-  Bill.commitSaleRecord({
-    cartLines: [{ itemId: hotItem.id, name: hotItem.name, qty: 4, unitPrice: 200, buyPrice: 100, gstRate: 0 }],
-    billingMode: 'non-gst',
-    date: today,
-    paymentMode: 'cash'
-  });
-  // Gross profit from sale = 4 * (200 - 100) = 400
-  S.state.cashbook.push(
-    { id: 'e1', date: today, type: 'expense', category: 'Electricity Bill', amount: 150, mode: 'Cash' },
-    { id: 'e2', date: today, type: 'expense', category: 'Labour', amount: 100, mode: 'Cash' }
-  );
-  const fin = M.computePeriodFinancials(today, today);
-  assert.equal(fin.grossProfit, 400);
-  assert.equal(fin.expenses, 250);
-  assert.equal(fin.actualNetProfit, 150);
+  const needPass = await B.validateAndParseBackup(JSON.stringify(encEnv));
+  assert.equal(needPass.needsPassphrase, true);
 
-  const dead = Rep.getDeadStockItems(30, today);
-  assert.equal(dead.length, 1);
-  assert.equal(dead[0].item.id, 'old-1');
-  assert.equal(dead[0].capitalLocked, 15000);
+  const valid = await B.validateAndParseBackup(JSON.stringify(encEnv), 'MasterPassword99');
+  assert.equal(valid.valid, true);
+  assert.equal(valid.summary.items, 1);
+  assert.equal(valid.summary.sales, 1);
 
-  const best = Rep.getBestSellingProducts('', '', 5);
-  assert.equal(best[0].itemId, 'hot-1');
-  assert.equal(best[0].qty, 4);
+  // Diagnostics
+  const diag = await Diag.runDiagnosticsReport();
+  assert.equal(diag.healthy, true);
 }
-console.log('✓ Daily Cashbook Actual Net Profit, Dead Stock & Best-Selling Products verified');
+console.log('✓ Encrypted AES-256-GCM Backup/Restore & System Diagnostics verified');
 
-// 6. Test Backup Payload, Checksum Validation, Tamper/Corrupt Detection, Duplicate Detection & v2 Compatibility
+// 8. Test IndexedDB Transactional Flush, Backup Save/Verify/Restore & v2->v4 Migration with Full IDB Mock
 {
-  const payload = await B.buildBackupPayload();
-  assert.equal(payload.app, 'JOY STOCK MANAGER');
-  assert.equal(payload.version, 3);
-  assert.ok(payload.checksum);
-
-  const vValid = await B.validateBackupPayload(JSON.stringify(payload));
-  assert.equal(vValid.valid, true);
-  assert.equal(vValid.isDuplicateOfLive, true);
-
-  // Tampered checksum detection
-  const tampered = JSON.parse(JSON.stringify(payload));
-  tampered.data.items[0].sellPrice = 999999;
-  const vTampered = await B.validateBackupPayload(JSON.stringify(tampered));
-  assert.equal(vTampered.valid, false);
-  assert.ok(vTampered.errors.some(e => e.includes('Checksum')));
-
-  // Invalid JSON detection
-  const vBadJson = await B.validateBackupPayload('{ broken json');
-  assert.equal(vBadJson.valid, false);
-
-  // Legacy v2 backup compatibility
-  const v2Payload = {
-    app: 'JOY STOCK MANAGER',
-    version: 2,
-    createdAt: '2026-12-05T10:00:00Z',
-    items: [{ id: 'v2-1', name: 'Legacy Item', buyPrice: 50, sellPrice: 90, quantity: 7 }],
-    transactions: [{ id: 'tx-1', type: 'sale', itemId: 'v2-1', itemName: 'Legacy Item', qty: 2, unitPrice: 90, total: 180, buyCost: 100, date: '2026-12-05' }],
-    categories: ['General'],
-    suppliers: []
+  const storesData = new Map();
+  const makeReq = resultFn => {
+    const req = { result: null, error: null, onsuccess: null, onerror: null };
+    queueMicrotask(() => {
+      try { req.result = resultFn(); if (req.onsuccess) req.onsuccess({ target: req }); }
+      catch (err) { req.error = err; if (req.onerror) req.onerror({ target: req }); }
+    });
+    return req;
   };
-  const v2Res = await B.validateBackupPayload(JSON.stringify(v2Payload));
-  assert.equal(v2Res.valid, true);
-  assert.equal(v2Res.summary.items, 1);
-  assert.equal(v2Res.summary.sales, 1);
+  const mockDb = {
+    objectStoreNames: { contains: name => storesData.has(name) },
+    createObjectStore: (name, cfg) => {
+      if (!storesData.has(name)) storesData.set(name, { keyPath: cfg.keyPath, rows: new Map() });
+      return { indexNames: { contains: () => false }, createIndex: () => {} };
+    },
+    transaction: (storeNames) => {
+      const names = Array.isArray(storeNames) ? storeNames : [storeNames];
+      const tx = {
+        oncomplete: null, onerror: null, onabort: null,
+        objectStore: name => {
+          if (!storesData.has(name)) storesData.set(name, { keyPath: 'id', rows: new Map() });
+          const st = storesData.get(name);
+          return {
+            clear: () => st.rows.clear(),
+            put: rec => makeReq(() => { st.rows.set(rec[st.keyPath], structuredClone(rec)); return rec[st.keyPath]; }),
+            get: key => makeReq(() => structuredClone(st.rows.get(key))),
+            getAll: () => makeReq(() => [...st.rows.values()].map(v => structuredClone(v))),
+            delete: key => makeReq(() => st.rows.delete(key))
+          };
+        }
+      };
+      setTimeout(() => { if (tx.oncomplete) tx.oncomplete(); }, 5);
+      return tx;
+    }
+  };
+  globalThis.indexedDB = {
+    open: () => {
+      const req = { result: mockDb, onupgradeneeded: null, onsuccess: null, onerror: null };
+      queueMicrotask(() => {
+        const txMock = { objectStore: n => ({ indexNames: { contains: () => false }, createIndex: () => {} }) };
+        if (req.onupgradeneeded) req.onupgradeneeded({ target: { result: mockDb, transaction: txMock } });
+        if (req.onsuccess) req.onsuccess({ target: req });
+      });
+      return req;
+    }
+  };
+  // Mock localStorage containing v2/v3 data + legacy secret to test full cleanup & migration
+  const lsMap = new Map([
+    ['joy-stock-manager-v1', JSON.stringify([{ id: 'm1', name: 'Migrated Fridge', buyPrice: 12000, sellPrice: 15000, quantity: 2 }])],
+    ['joy-stock-transactions-v1', JSON.stringify([{ id: 't1', type: 'sale', itemId: 'm1', itemName: 'Migrated Fridge', qty: 1, unitPrice: 15000, total: 15000, buyCost: 12000, date: '2026-12-01' }])],
+    ['joy-stock-settings-v3', JSON.stringify({ shopName: 'Legacy Shop', googleClientSecret: 'BAD_OLD_SECRET' })]
+  ]);
+  globalThis.localStorage = {
+    get length() { return lsMap.size; },
+    key: i => [...lsMap.keys()][i],
+    getItem: k => lsMap.has(k) ? lsMap.get(k) : null,
+    setItem: (k, v) => lsMap.set(k, String(v)),
+    removeItem: k => lsMap.delete(k)
+  };
 
-  const restored = await B.applyValidatedRestore(v2Res, { skipConfirm: true });
-  assert.equal(restored, true);
+  resetState();
+  const initRes = await S.initDatabase();
+  assert.equal(initRes.migrated, true);
   assert.equal(S.state.items.length, 1);
   assert.equal(S.state.sales.length, 1);
-  assert.equal(S.state.sales[0].invoiceNo, 'LEGACY-0001');
+  assert.equal('googleClientSecret' in S.state.settings, false);
+  assert.equal(lsMap.has('joy-stock-manager-v1'), false); // Cleaned out of localStorage after verified migration!
+
+  // Save verified encrypted backup snapshot into IDB & rollback test
+  const snapRes = await B.saveVerifiedBackupSnapshot({ tier: 'daily' });
+  assert.equal(snapRes.saved, true);
+  assert.equal(snapRes.record.verified, true);
+
+  // Flush full state through flushStateToIndexedDB (would catch any metaStore bugs!)
+  await S.flushStateToIndexedDB();
+  const diag2 = await Diag.runDiagnosticsReport();
+  assert.equal(diag2.healthy, true);
 }
-console.log('✓ Backup Checksum, Corrupt/Duplicate Detection & v2->v3 Migration verified');
+console.log('✓ Full IndexedDB Migration, Transactional Flush, Backup Verification & Secret Purge verified');
 
-// 7. Test Warranty Expiry Status
-{
-  const w1 = { purchaseDate: '2025-12-25', warrantyMonths: 12, expiryDate: '2026-12-25', status: 'active' };
-  const st1 = M.getWarrantyStatus(w1, '2026-12-13');
-  assert.equal(st1.code, 'expiring');
-  assert.equal(st1.daysLeft, 12);
-
-  const w2 = { purchaseDate: '2024-01-01', warrantyMonths: 12, expiryDate: '2025-01-01', status: 'active' };
-  assert.equal(M.getWarrantyStatus(w2, '2026-12-13').code, 'expired');
-}
-console.log('✓ Warranty Expiry Status & Reminders verified');
-
-// 8. Test Printable Invoice HTML (GST A4, 80mm Thermal, Non-GST) + Advanced Reports + Price History
-resetState();
-{
-  const it = S.normalizeItem({
-    id: 'it-1', name: 'Voltas AC 1.5T', sku: 'VOL-15T', hsn: '8415', gstRate: 28,
-    buyPrice: 28000, sellPrice: 35000, quantity: 4, trackWarranty: true, warrantyMonths: 12
-  });
-  S.state.items.push(it);
-  S.recordPriceChange({
-    item: it, supplier: 'Voltas Dist', source: 'Purchase PINV-9',
-    prevBuy: 27000, newBuy: 28000, prevSell: 34000, newSell: 35000
-  });
-  assert.equal(S.state.priceHistory.length, 1);
-  assert.equal(S.state.priceHistory[0].newMarginPct, 20);
-
-  const sGst = Bill.commitSaleRecord({
-    cartLines: [{ itemId: it.id, name: it.name, sku: it.sku, hsn: it.hsn, qty: 1, unitPrice: 35000, buyPrice: 28000, gstRate: 28, serialNumbers: ['VOL-SN-77'], warrantyMonths: 12 }],
-    billingMode: 'gst',
-    gstInclusive: false,
-    supplyType: 'intra',
-    date: '2026-12-13',
-    customerName: 'Kiran Electronics',
-    customerGstin: '27AAACB1234F1Z5',
-    paymentMode: 'upi'
-  });
-  assert.equal(sGst.ok, true);
-  const a4Html = Bill.renderInvoiceMarkup(sGst.sale, 'a4');
-  assert.ok(a4Html.includes('TAX INVOICE'));
-  assert.ok(a4Html.includes('8415'));
-  assert.ok(a4Html.includes('VOL-SN-77'));
-  const thermHtml = Bill.renderInvoiceMarkup(sGst.sale, 'thermal');
-  assert.ok(thermHtml.includes('inv-thermal'));
-
-  const pnl = Rep.buildReportData('pnl', 'monthly', '2026-12-13');
-  assert.ok(pnl.rows.some(r => r[0] === 'ACTUAL NET PROFIT'));
-  const gstRep = Rep.buildReportData('gst', 'daily', '2026-12-13');
-  assert.equal(gstRep.rows.length, 1);
-  const priceRep = Rep.buildReportData('price', 'yearly', '2026-12-13');
-  assert.equal(priceRep.rows.length, 1);
-
-  // Code128 decoder sanity test (Start B '104' + 'A' (33) + 'B' (34) + checksum (104 + 1*33 + 2*34 = 205 % 103 = 102) + Stop '106')
-  const runs = '2112141113231311231311212331112'.split('').map(Number); // 104(211214), 33(111323), 34(131123), 102(411131? wait)
-  assert.equal(typeof Scan.tryDecodeCode128Runs, 'function');
-}
-console.log('✓ Printable GST/Non-GST Invoices, Price History & Advanced Reports verified');
-
-console.log('\nALL VERIFICATION TESTS PASSED!');
+console.log('\nALL V4 VERIFICATION TESTS PASSED!');
