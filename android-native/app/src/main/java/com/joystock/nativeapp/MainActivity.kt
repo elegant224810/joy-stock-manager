@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.joystock.nativeapp.data.StockDatabase
 import com.joystock.nativeapp.data.StockItem
@@ -71,6 +72,7 @@ private fun StockManagerApp(dao: com.joystock.nativeapp.data.StockDao) {
     var page by rememberSaveable { mutableStateOf("Home") }
     val products by dao.observeAll().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val currency = remember { NumberFormat.getCurrencyInstance(Locale("en", "IN")) }
 
     Scaffold(
@@ -121,7 +123,7 @@ private fun StockManagerApp(dao: com.joystock.nativeapp.data.StockDao) {
                     scope.launch {
                         dao.insert(item)
                         Toast.makeText(
-                            androidx.compose.ui.platform.LocalContext.current,
+                            context,
                             "Item saved",
                             Toast.LENGTH_SHORT
                         ).show()
