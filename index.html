@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="en" data-theme="antigem-midnight">
+<html lang="en" data-theme="royal-dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#080a10">
+  <meta name="theme-color" content="#0b0b0d">
+  <meta name="description" content="JOY STOCK MANAGER Royal Gold Edition — GST & Non-GST billing, cashbook, credit ledger, warranty tracker, barcode POS, backup & analytics.">
   <title>JOY STOCK MANAGER</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg">
@@ -14,30 +15,27 @@
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
       </div>
       <div>
-        <small>SHOP INVENTORY</small>
+        <small>Royal Gold Edition</small>
         <h1>JOY <span>STOCK</span></h1>
       </div>
     </div>
     <div class="header-actions">
-      <select id="themeSelect" class="theme-select" aria-label="Select theme">
-        <option value="antigem-midnight">AntiGem Midnight</option>
-        <option value="antigem-emerald">AntiGem Emerald</option>
-        <option value="antigem-nebula">AntiGem Nebula</option>
-        <option value="antigem-light">AntiGem Daylight</option>
-        <option value="classic">Classic Navy</option>
-      </select>
+      <button type="button" id="themeToggle" class="icon-btn theme-toggle" aria-label="Toggle dark and light mode" title="Toggle dark / light">
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
     </div>
   </header>
 
   <main id="appMain">
-    <!-- 1. DASHBOARD -->
+    <!-- ============================ DASHBOARD ============================ -->
     <section id="view-dashboard" class="view active">
       <div class="view-head">
         <div>
-          <small>OVERVIEW</small>
+          <small>Business Pulse</small>
           <h2>Dashboard</h2>
         </div>
         <div class="head-btns">
@@ -45,74 +43,192 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
             Scan
           </button>
-          <button type="button" class="primary btn-sm" id="dashAddBtn">＋ Add</button>
+          <button type="button" class="primary btn-sm" id="dashAddBtn">＋ Product</button>
         </div>
       </div>
 
-      <div class="kpi-grid">
+      <div id="dashProtectionBanner" class="match-banner not-found hidden"></div>
+
+      <div class="search-bar">
+        <div class="search-input-wrap">
+          <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="dashSearch" placeholder="Search name, SKU, barcode, HSN, brand, supplier (Press Enter)…" autocomplete="off">
+        </div>
+      </div>
+
+      <div class="quick-actions" id="quickActions">
+        <button type="button" class="qa-btn" data-qa="sales">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14l6-6M4 4h16v16H4z"/><circle cx="9.5" cy="9.5" r="1"/><circle cx="14.5" cy="14.5" r="1"/></svg>
+          New Bill (POS)
+        </button>
+        <button type="button" class="qa-btn" data-qa="scan">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+          Scan Barcode
+        </button>
+        <button type="button" class="qa-btn" data-qa="cashbook">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+          Cashbook
+        </button>
+        <button type="button" class="qa-btn" data-qa="credits">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>
+          Credit Ledger
+        </button>
+        <button type="button" class="qa-btn" data-qa="warranty">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          Warranties
+        </button>
+        <button type="button" class="qa-btn" data-qa="backup">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/></svg>
+          Backup &amp; Drive
+        </button>
+      </div>
+
+      <!-- Today & Monthly Smart KPIs -->
+      <div class="kpi-grid four">
+        <article class="kpi-card accent">
+          <span class="kpi-label">Today's Sales</span>
+          <b id="kpiTodaySales">₹0</b>
+          <small id="kpiTodayBills">0 bill(s) today</small>
+        </article>
+        <article class="kpi-card accent">
+          <span class="kpi-label">Today's Net Profit</span>
+          <b id="kpiTodayNetProfit">₹0</b>
+          <small id="kpiTodayExpenses">Exp ₹0</small>
+        </article>
         <article class="kpi-card">
-          <span class="kpi-label">Total Products</span>
+          <span class="kpi-label">Monthly Revenue</span>
+          <b id="kpiMonthSales">₹0</b>
+          <small id="kpiMonthCompare">vs last month</small>
+        </article>
+        <article class="kpi-card warn">
+          <span class="kpi-label">Dead Stock</span>
+          <b id="kpiDeadStock">0</b>
+          <small id="kpiDeadValue">₹0 idle</small>
+        </article>
+      </div>
+
+      <!-- Inventory Valuation KPIs -->
+      <div class="kpi-grid eight">
+        <article class="kpi-card">
+          <span class="kpi-label">Products</span>
           <b id="kpiProducts">0</b>
-          <small id="kpiCategoriesMeta">0 categories</small>
+          <small>Active catalog</small>
         </article>
         <article class="kpi-card">
-          <span class="kpi-label">Stock Quantity</span>
+          <span class="kpi-label">Stock Units</span>
           <b id="kpiQty">0</b>
-          <small id="kpiLowMeta">0 low stock</small>
+          <small>Units on hand</small>
         </article>
         <article class="kpi-card">
-          <span class="kpi-label">Purchase Value</span>
+          <span class="kpi-label">Cost Value</span>
           <b id="kpiPurchase">₹0</b>
-          <small>Cost basis</small>
+          <small>Inventory cost</small>
         </article>
         <article class="kpi-card">
-          <span class="kpi-label">Est. Selling Value</span>
+          <span class="kpi-label">Est. Retail Value</span>
           <b id="kpiSelling">₹0</b>
-          <small>Retail value</small>
+          <small>Selling value</small>
         </article>
         <article class="kpi-card accent">
           <span class="kpi-label">Potential Profit</span>
           <b id="kpiProfit">₹0</b>
           <small id="kpiMargin">0% margin</small>
         </article>
+        <article class="kpi-card warn">
+          <span class="kpi-label">Low Stock</span>
+          <b id="kpiLow">0</b>
+          <small>Need restock</small>
+        </article>
+        <article class="kpi-card bad">
+          <span class="kpi-label">Out of Stock</span>
+          <b id="kpiOut">0</b>
+          <small>Zero quantity</small>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Categories</span>
+          <b id="kpiCategories">0</b>
+          <small>Product groups</small>
+        </article>
       </div>
 
       <div class="dash-grid">
         <article class="card">
           <div class="card-head">
-            <h3>Stock Health &amp; Value</h3>
-            <button type="button" class="link-btn" data-nav="reports">Full analytics →</button>
+            <h3>Inventory Value</h3>
+            <button type="button" class="link-btn" data-nav="analytics">Analytics →</button>
           </div>
-          <div id="dashAnalytics" class="chart-wrap"></div>
+          <div id="dashValueChart" class="chart-wrap"></div>
         </article>
-
         <article class="card">
           <div class="card-head">
-            <h3>Stock Alerts</h3>
+            <h3>Monthly Sales vs Purchases</h3>
+            <span class="hint">Last 6 months</span>
+          </div>
+          <div id="dashFlowChart" class="chart-wrap"></div>
+        </article>
+      </div>
+
+      <div class="dash-grid">
+        <article class="card">
+          <div class="card-head">
+            <h3>Best-Selling Products</h3>
+            <button type="button" class="link-btn" data-nav="reports">Reports →</button>
+          </div>
+          <div id="dashTop" class="mini-list"></div>
+        </article>
+        <article class="card">
+          <div class="card-head">
+            <h3>Dead Stock (Not Selling)</h3>
+            <span class="hint">Idle capital</span>
+          </div>
+          <div id="dashDeadStockList" class="mini-list"></div>
+        </article>
+      </div>
+
+      <div class="dash-grid">
+        <article class="card">
+          <div class="card-head">
+            <h3>Low-Stock Alerts</h3>
             <button type="button" class="link-btn" id="viewAlertsBtn">View all →</button>
           </div>
           <div id="dashAlerts" class="alert-list"></div>
         </article>
+        <article class="card">
+          <div class="card-head">
+            <h3>Recent Stock Movements</h3>
+            <button type="button" class="link-btn" data-nav="analytics">History →</button>
+          </div>
+          <div id="dashMovements" class="tx-list"></div>
+        </article>
       </div>
 
-      <article class="card">
-        <div class="card-head">
-          <h3>Recent Transactions</h3>
-          <div class="head-btns">
-            <button type="button" class="secondary btn-xs" data-nav="purchases">＋ Purchase</button>
-            <button type="button" class="primary btn-xs" data-nav="sales">＋ Sale</button>
+      <div class="dash-grid">
+        <article class="card">
+          <div class="card-head">
+            <h3>Recently Added</h3>
+            <button type="button" class="link-btn" data-nav="inventory">Inventory →</button>
           </div>
-        </div>
-        <div id="dashTxList" class="tx-list"></div>
-      </article>
+          <div id="dashRecent" class="mini-list"></div>
+        </article>
+        <article class="card">
+          <div class="card-head">
+            <h3>Recent Bills &amp; Purchases</h3>
+            <div class="head-btns">
+              <button type="button" class="secondary btn-xs" data-nav="purchases">＋ Purchase</button>
+              <button type="button" class="primary btn-xs" data-nav="sales">＋ Bill</button>
+            </div>
+          </div>
+          <div id="dashTxList" class="tx-list"></div>
+        </article>
+      </div>
     </section>
 
-    <!-- 2. PRODUCTS -->
-    <section id="view-products" class="view">
+    <!-- ============================ INVENTORY ============================ -->
+    <section id="view-inventory" class="view">
       <div class="view-head">
         <div>
-          <small>CATALOG</small>
-          <h2>Products</h2>
+          <small>Catalog</small>
+          <h2>Inventory</h2>
         </div>
         <button type="button" class="primary btn-sm" id="prodAddBtn">＋ Add Product</button>
       </div>
@@ -120,10 +236,10 @@
       <div class="search-bar">
         <div class="search-input-wrap">
           <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input id="searchBox" placeholder="Search name, SKU, barcode, or supplier…" autocomplete="off">
-          <button type="button" id="clearSearchBtn" class="icon-btn hidden" aria-label="Clear search">✕</button>
+          <input id="searchBox" placeholder="Search name, SKU, barcode, HSN, brand, supplier…" autocomplete="off">
+          <button type="button" id="clearSearchBtn" class="icon-btn bare hidden" aria-label="Clear search">✕</button>
         </div>
-        <button type="button" id="prodScanBtn" class="primary scan-trigger">
+        <button type="button" id="prodScanBtn" class="primary">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
           <span>Scan</span>
         </button>
@@ -138,39 +254,64 @@
           <button type="button" class="chip" data-filter="barcode">Barcode</button>
         </div>
         <div class="toolbar-selects">
-          <select id="categoryFilter" aria-label="Filter by category">
-            <option value="">All categories</option>
-          </select>
+          <select id="categoryFilter" aria-label="Filter by category"><option value="">All categories</option></select>
+          <select id="brandFilter" aria-label="Filter by brand"><option value="">All brands</option></select>
           <select id="sortSelect" aria-label="Sort products">
             <option value="newest">Newest</option>
             <option value="name">Name A–Z</option>
             <option value="low-qty">Lowest stock</option>
             <option value="high-price">Highest price</option>
+            <option value="value">Highest value</option>
           </select>
         </div>
       </div>
 
       <div id="barcodeMatchBanner" class="match-banner hidden"></div>
+
+      <div class="list-meta">
+        <span id="inventoryMeta">0 products</span>
+        <div class="actions">
+          <button type="button" class="secondary btn-xs" id="exportProductsBtn">Export CSV</button>
+          <label class="file-btn secondary btn-xs">
+            Import CSV
+            <input id="importProductsFile" type="file" accept=".csv,text/csv" hidden>
+          </label>
+        </div>
+      </div>
+
       <div id="emptyState" class="empty hidden">
-        <p>No products match your filter. Add a product, scan a barcode, or load sample shop data.</p>
-        <button type="button" id="loadSampleBtn" class="secondary">Load sample shop items</button>
+        <p>No products match your filter. Add a product, scan a barcode, or load sample appliance &amp; shop data.</p>
+        <div class="actions">
+          <button type="button" id="loadSampleBtn" class="secondary">Load Sample Shop &amp; Appliance Data</button>
+        </div>
       </div>
       <div id="productList" class="product-grid"></div>
     </section>
 
-    <!-- 3. SCANNER -->
+    <!-- ============================= SCANNER ============================= -->
     <section id="view-scanner" class="view">
       <div class="view-head">
         <div>
-          <small>BARCODE &amp; QR</small>
+          <small>Barcode &amp; QR · USB/BT Ready</small>
           <h2>Scan &amp; Lookup</h2>
         </div>
+        <span class="badge ok dot">HID Ready</span>
       </div>
 
-      <div class="mode-switch" role="group" aria-label="Scanner mode">
-        <button type="button" class="mode-btn active" data-mode="search">Search inventory</button>
-        <button type="button" class="mode-btn" data-mode="sale">Quick sell</button>
-        <button type="button" class="mode-btn" data-mode="form">Fill item form</button>
+      <div class="mode-switch five" role="group" aria-label="Scanner mode">
+        <button type="button" class="mode-btn active" data-mode="search">Lookup</button>
+        <button type="button" class="mode-btn" data-mode="cart">Add to Bill</button>
+        <button type="button" class="mode-btn" data-mode="sale">Quick Sell</button>
+        <button type="button" class="mode-btn" data-mode="restock">Restock</button>
+        <button type="button" class="mode-btn" data-mode="form">Fill Form</button>
+      </div>
+
+      <div id="scanCartSummary" class="match-banner hidden" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <div>
+          <small>ACTIVE POS BILL CART</small>
+          <div id="scanCartMeta" style="font-weight:700">0 items</div>
+        </div>
+        <button type="button" class="primary btn-sm" id="scanGoCheckoutBtn">Go to Checkout →</button>
       </div>
 
       <div class="card">
@@ -179,20 +320,41 @@
           <div class="frame"></div>
           <div id="scanMessage" class="message">Camera is off</div>
         </div>
+
         <div class="actions">
-          <button type="button" class="primary" id="startScan">Start camera</button>
-          <button type="button" class="secondary" id="stopScan" disabled>Stop camera</button>
+          <button type="button" class="primary" id="startScan">Start Camera</button>
+          <button type="button" class="secondary" id="stopScan" disabled>Stop Camera</button>
+          <button type="button" class="secondary" id="toggleTorchBtn" disabled>Flashlight</button>
+          <select id="cameraSelect" class="hidden" aria-label="Choose camera" style="width:auto"></select>
         </div>
+
+        <div class="two" style="margin-top:8px">
+          <div class="settings-row" style="border:0;padding:4px 0">
+            <div><b style="font-size:12px">Continuous Scan</b><div class="hint">Keep camera open for rapid scans</div></div>
+            <label class="switch"><input type="checkbox" id="scanContinuousToggle" checked><span></span></label>
+          </div>
+          <div class="settings-row" style="border:0;padding:4px 0">
+            <div><b style="font-size:12px">Select Qty First</b><div class="hint">Pick quantity before adding to bill</div></div>
+            <label class="switch"><input type="checkbox" id="scanAskQtyToggle" checked><span></span></label>
+          </div>
+        </div>
+
         <form id="manualBarcodeForm" class="manual-lookup">
-          <input id="manualBarcodeInput" placeholder="Type or scan with USB/Bluetooth reader…" autocomplete="off">
+          <input id="manualBarcodeInput" placeholder="Type barcode or scan with USB / Bluetooth scanner…" autocomplete="off">
           <button type="submit" class="primary">Lookup</button>
         </form>
+        <div class="actions" style="margin-top:8px">
+          <label class="file-btn secondary btn-sm">
+            Scan Barcode from Photo
+            <input id="scanImageFile" type="file" accept="image/*" hidden>
+          </label>
+        </div>
       </div>
 
       <div class="card" style="margin-top:12px">
         <div class="scanresult-head">
           <div>
-            <small>LAST SCANNED CODE</small>
+            <small>Last scanned code</small>
             <b id="scanResult" class="mono">—</b>
           </div>
           <button type="button" id="useBarcode" class="secondary btn-sm" disabled>Use in item form</button>
@@ -201,100 +363,223 @@
       </div>
     </section>
 
-    <!-- 4. SALES -->
+    <!-- ============================== SALES & GST BILLING ============================== -->
     <section id="view-sales" class="view">
       <div class="view-head">
         <div>
-          <small>POINT OF SALE</small>
-          <h2>Sales</h2>
+          <small>GST &amp; Non-GST POS</small>
+          <h2>Sales &amp; Billing</h2>
         </div>
-        <button type="button" class="secondary btn-sm" id="saleScanBtn">Scan to Sell</button>
+        <div class="head-btns">
+          <span class="badge gold" id="posNextInvoiceBadge">Next: GST-0001</span>
+          <button type="button" class="secondary btn-sm" id="saleScanBtn">Scan to Bill</button>
+        </div>
       </div>
 
       <div class="kpi-grid two-col">
         <article class="kpi-card">
-          <span class="kpi-label">Total Sales Revenue</span>
+          <span class="kpi-label">Net Sales Revenue</span>
           <b id="salesRevTotal">₹0</b>
-          <small id="salesCountMeta">0 orders</small>
+          <small id="salesCountMeta">0 active bills</small>
         </article>
         <article class="kpi-card accent">
-          <span class="kpi-label">Realized Profit</span>
+          <span class="kpi-label">Realized Gross Profit</span>
           <b id="salesProfitTotal">₹0</b>
-          <small>Based on buy cost</small>
+          <small>Excl. GST minus COGS</small>
         </article>
       </div>
 
+      <!-- New Multi-Item Bill Builder -->
       <article class="card">
-        <h3>Record a Sale</h3>
-        <form id="saleForm" class="stack-form">
-          <div class="two">
-            <label>Product *
-              <select id="saleItemSelect" required></select>
-            </label>
-            <label>Date *
-              <input id="saleDate" type="date" required>
-            </label>
+        <div class="card-head">
+          <h3>Create New Bill</h3>
+          <div class="seg-toggle" role="group" aria-label="Billing Mode">
+            <button type="button" class="seg-btn active" data-bill-mode="gst">GST Tax Invoice</button>
+            <button type="button" class="seg-btn" data-bill-mode="non-gst">Non-GST Bill</button>
           </div>
+        </div>
+
+        <div id="posGstOptions" class="two" style="margin-bottom:8px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:10px">
+          <label style="margin:0">Supply Type
+            <select id="posSupplyType">
+              <option value="intra">Intra-State (CGST + SGST)</option>
+              <option value="inter">Inter-State (IGST)</option>
+            </select>
+          </label>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:6px">
+            <div><b style="font-size:12px">GST-Inclusive Rate</b><div class="hint">Prices already include GST</div></div>
+            <label class="switch"><input type="checkbox" id="posGstInclusive"><span></span></label>
+          </div>
+        </div>
+
+        <!-- Quick Add Item / Barcode -->
+        <form id="posQuickBarcodeForm" class="manual-lookup" style="margin-top:0;margin-bottom:8px">
+          <input id="posQuickBarcode" placeholder="Scan barcode/SKU with USB/BT reader or type code…" autocomplete="off">
+          <button type="submit" class="secondary">＋ Code</button>
+        </form>
+        <div class="pos-add-row">
+          <select id="posProductSelect" aria-label="Choose product"></select>
+          <input id="posQuickQty" type="number" min="1" step="1" value="1" aria-label="Quantity" style="width:76px">
+          <button type="button" class="primary" id="posAddSelectedBtn">＋ Add</button>
+        </div>
+
+        <div class="section-title">
+          <h3>Bill Items</h3>
+          <button type="button" class="link-btn" id="posClearCartBtn">Clear Cart</button>
+        </div>
+        <div id="posCartList" class="pos-cart-list"></div>
+
+        <form id="posCheckoutForm" class="stack-form" style="margin-top:10px">
           <div class="three">
-            <label>Quantity *
-              <input id="saleQty" type="number" min="1" step="1" value="1" required>
+            <label>Bill Date *
+              <input id="posSaleDate" type="date" required>
             </label>
-            <label>Unit Sell Price (₹) *
-              <input id="salePrice" type="number" min="0" step="0.01" required>
+            <label>Bill Discount Type
+              <select id="posBillDiscType">
+                <option value="flat">Flat (₹)</option>
+                <option value="pct">Percent (%)</option>
+              </select>
             </label>
-            <label>Customer / Note
-              <input id="saleParty" placeholder="Walk-in customer">
+            <label>Bill Discount Value
+              <input id="posBillDiscVal" type="number" min="0" step="0.01" value="0">
             </label>
           </div>
+
+          <div class="section-title"><h3>Customer &amp; Payment</h3></div>
+          <div class="two">
+            <label>Customer Name
+              <input id="posCustName" list="creditCustomerDatalist" placeholder="Walk-in Customer">
+            </label>
+            <label>Phone
+              <input id="posCustPhone" placeholder="+91 98765 43210">
+            </label>
+          </div>
+          <div class="two">
+            <label>Address
+              <input id="posCustAddress" placeholder="Optional customer address">
+            </label>
+            <label>Customer State
+              <input id="posCustState" placeholder="e.g. Maharashtra">
+            </label>
+          </div>
+          <div id="posCustGstinWrap">
+            <label>Customer GSTIN (optional for B2B Tax Invoice)
+              <input id="posCustGstin" placeholder="e.g. 27ABCDE1234F1Z5" maxlength="15">
+            </label>
+          </div>
+
+          <div class="two">
+            <label>Payment Mode
+              <select id="posPaymentMode">
+                <option value="cash">Cash</option>
+                <option value="upi">UPI / Online</option>
+                <option value="card">Card / Bank</option>
+                <option value="credit">Full Credit (Udhar)</option>
+                <option value="partial">Partial Payment (Cash + Credit)</option>
+              </select>
+            </label>
+            <label id="posPaidWrap" class="hidden">Paid Now (₹)
+              <input id="posPaidAmount" type="number" min="0" step="0.01" value="0">
+            </label>
+          </div>
+          <div id="posCreditBalancePreview" class="hint" style="color:var(--amber);font-weight:650"></div>
+
+          <div class="two">
+            <label>Bill Notes
+              <input id="posSaleNotes" placeholder="Optional remarks, delivery note…">
+            </label>
+            <div class="settings-row" style="border:0;padding:14px 0 0">
+              <div><b style="font-size:12px">Auto Round-Off</b><div class="hint">Nearest ₹1</div></div>
+              <label class="switch"><input type="checkbox" id="posRoundOff" checked><span></span></label>
+            </div>
+          </div>
+
+          <div id="posTotalsBox" class="totals-box"></div>
           <div class="form-footer">
-            <span id="salePreview" class="hint">Total: ₹0</span>
-            <button type="submit" class="primary">Complete Sale</button>
+            <span class="hint">Stock, warranty &amp; credit ledger update automatically.</span>
+            <button type="submit" class="primary">Complete Bill &amp; Print</button>
           </div>
         </form>
       </article>
 
+      <!-- Sales History -->
       <article class="card" style="margin-top:12px">
-        <div class="card-head">
-          <h3>Sales History</h3>
+        <div class="card-head"><h3>Sales &amp; Invoice History</h3></div>
+        <div class="search-bar">
+          <div class="search-input-wrap">
+            <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="salesSearch" placeholder="Search invoice no, customer, GSTIN, item…" autocomplete="off">
+          </div>
+          <select id="salesModeFilter" style="width:auto">
+            <option value="all">All Bills</option>
+            <option value="gst">GST Only</option>
+            <option value="non-gst">Non-GST Only</option>
+            <option value="returned">Returned</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
         </div>
         <div id="salesHistoryList" class="tx-list"></div>
       </article>
+
+      <article class="card" style="margin-top:12px">
+        <div class="card-head"><h3>Sales Return Records</h3></div>
+        <div id="salesReturnsList" class="tx-list"></div>
+      </article>
     </section>
 
-    <!-- 5. PURCHASES -->
+    <!-- ============================ PURCHASES ============================ -->
     <section id="view-purchases" class="view">
       <div class="view-head">
         <div>
-          <small>RESTOCKING</small>
+          <small>Restocking</small>
           <h2>Purchases</h2>
         </div>
+        <span class="badge gold" id="purchasesCountBadge">0 invoices</span>
       </div>
 
-      <article class="card">
-        <h3>Record Stock Purchase</h3>
+      <article class="card" id="purchaseFormCard">
+        <div class="card-head">
+          <h3>New Purchase Invoice</h3>
+          <button type="button" class="link-btn" id="togglePurchaseFormBtn">Hide</button>
+        </div>
         <form id="purchaseForm" class="stack-form">
           <div class="two">
-            <label>Product *
-              <select id="purchaseItemSelect" required></select>
-            </label>
             <label>Supplier
               <input id="purchaseSupplier" list="supplierDatalist" placeholder="Supplier name">
             </label>
+            <label>Invoice No.
+              <input id="purchaseInvoice" placeholder="e.g. INV-1042">
+            </label>
           </div>
           <div class="three">
-            <label>Quantity *
-              <input id="purchaseQty" type="number" min="1" step="1" value="1" required>
+            <label>Purchase Date *
+              <input id="purchaseDate" type="date" required>
             </label>
-            <label>Unit Buy Price (₹) *
-              <input id="purchaseCost" type="number" min="0" step="0.01" required>
+            <label>Payment Status
+              <select id="purchasePayment">
+                <option value="paid">Paid</option>
+                <option value="partial">Partially paid</option>
+                <option value="unpaid" selected>Unpaid</option>
+              </select>
             </label>
-            <label>Date *
-              <input id="purchaseTxDate" type="date" required>
+            <label>Additional Expenses (₹)
+              <input id="purchaseExpense" type="number" min="0" step="0.01" value="0">
             </label>
           </div>
+          <div class="section-title"><h3>Line items</h3></div>
+          <div id="purchaseLines" class="line-items"></div>
+          <button type="button" class="secondary btn-sm" id="addPurchaseLineBtn" style="margin-top:7px">＋ Add line item</button>
+          <label style="margin-top:9px">Purchase Notes
+            <input id="purchaseNotes" placeholder="Delivery terms, remarks…">
+          </label>
+          <div class="totals-box">
+            <div class="totals-row"><span>Subtotal</span><b id="purchaseSubtotal">₹0</b></div>
+            <div class="totals-row"><span>Expenses</span><b id="purchaseExpenseDisplay">₹0</b></div>
+            <div class="totals-row grand"><span>Total</span><b id="purchaseTotal">₹0</b></div>
+          </div>
           <div class="form-footer">
-            <span id="purchasePreview" class="hint">Total: ₹0</span>
-            <button type="submit" class="primary">Add Stock</button>
+            <span class="hint">Confirming adds stock and records supplier price changes.</span>
+            <button type="submit" class="primary">Confirm Purchase</button>
           </div>
         </form>
       </article>
@@ -304,118 +589,658 @@
           <h3>Purchase History</h3>
           <b id="purchasesTotalSpent">₹0</b>
         </div>
+        <div class="search-bar" style="margin-bottom:8px">
+          <div class="search-input-wrap">
+            <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="purchaseSearch" placeholder="Search invoice, supplier, product…" autocomplete="off">
+          </div>
+        </div>
         <div id="purchasesHistoryList" class="tx-list"></div>
       </article>
     </section>
 
-    <!-- 6. CATEGORIES -->
-    <section id="view-categories" class="view">
+    <!-- ============================ DAILY CASHBOOK ============================ -->
+    <section id="view-cashbook" class="view">
       <div class="view-head">
         <div>
-          <small>ORGANIZATION</small>
-          <h2>Categories</h2>
+          <small>Expenses &amp; Net Profit</small>
+          <h2>Daily Cashbook</h2>
         </div>
+        <input id="cashbookDateFilter" type="date" style="width:auto">
       </div>
 
-      <article class="card">
-        <form id="categoryForm" class="inline-form">
-          <input id="newCategoryName" placeholder="New category name (e.g. Cables, Audio, Batteries)…" maxlength="40" required>
-          <button type="submit" class="primary">Add Category</button>
+      <div class="kpi-grid four">
+        <article class="kpi-card">
+          <span class="kpi-label">Sales Gross Profit</span>
+          <b id="cbSalesProfit">₹0</b>
+          <small id="cbSalesMeta">0 bills</small>
+        </article>
+        <article class="kpi-card bad">
+          <span class="kpi-label">Shop Expenses</span>
+          <b id="cbExpensesTotal">₹0</b>
+          <small>Electricity, transport, labour…</small>
+        </article>
+        <article class="kpi-card accent" id="cbNetProfitCard">
+          <span class="kpi-label">Actual Net Profit</span>
+          <b id="cbNetProfit">₹0</b>
+          <small>Gross profit − expenses</small>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Net Cash Flow</span>
+          <b id="cbNetCash">₹0</b>
+          <small id="cbCashBreakdown">In ₹0 · Out ₹0</small>
+        </article>
+      </div>
+
+      <article class="card" style="margin-bottom:12px">
+        <h3>Record Expense / Cash Entry</h3>
+        <form id="cashbookForm" class="stack-form">
+          <div class="three">
+            <label>Entry Type
+              <select id="cbType">
+                <option value="expense">Shop Expense</option>
+                <option value="cash_in">Cash Received</option>
+                <option value="cash_out">Cash Paid</option>
+              </select>
+            </label>
+            <label>Category
+              <select id="cbCategory"></select>
+            </label>
+            <label>Amount (₹) *
+              <input id="cbAmount" type="number" min="0.01" step="0.01" required placeholder="0.00">
+            </label>
+          </div>
+          <div class="three">
+            <label>Date *
+              <input id="cbDate" type="date" required>
+            </label>
+            <label>Payment Mode
+              <select id="cbMode">
+                <option value="Cash">Cash</option>
+                <option value="UPI">UPI</option>
+                <option value="Bank">Bank / Card</option>
+              </select>
+            </label>
+            <label>Paid To / From
+              <input id="cbParty" placeholder="e.g. MSEB, Transport, Staff">
+            </label>
+          </div>
+          <label>Notes
+            <input id="cbNote" placeholder="Bill no., description…">
+          </label>
+          <div class="actions">
+            <button type="submit" class="primary">Save Entry</button>
+          </div>
         </form>
       </article>
 
-      <div id="categoryList" class="entity-grid" style="margin-top:12px"></div>
+      <article class="card">
+        <div class="card-head">
+          <h3>Cashbook Entries</h3>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <label style="display:inline-flex;align-items:center;gap:5px;margin:0;font-size:11px">
+              <input type="checkbox" id="cbShowAllDates" style="width:auto;min-height:0"> All dates
+            </label>
+            <select id="cbTypeFilter" style="width:auto;min-height:30px;padding:4px 26px 4px 8px;font-size:11px">
+              <option value="">All types</option>
+              <option value="expense">Expenses</option>
+              <option value="cash_in">Cash Received</option>
+              <option value="cash_out">Cash Paid</option>
+            </select>
+          </div>
+        </div>
+        <div id="cashbookList" class="tx-list"></div>
+      </article>
     </section>
 
-    <!-- 7. SUPPLIERS -->
+    <!-- ============================ CUSTOMER CREDIT LEDGER ============================ -->
+    <section id="view-credits" class="view">
+      <div class="view-head">
+        <div>
+          <small>Udhar &amp; Khata</small>
+          <h2>Credit Ledger</h2>
+        </div>
+        <button type="button" class="primary btn-sm" id="addCreditCustomerBtn">＋ Add Customer</button>
+      </div>
+
+      <div class="kpi-grid two-col">
+        <article class="kpi-card warn">
+          <span class="kpi-label">Total Outstanding</span>
+          <b id="creditTotalReceivable">₹0</b>
+          <small id="creditActiveCount">0 customers with balance</small>
+        </article>
+        <article class="kpi-card accent">
+          <span class="kpi-label">Collected This Month</span>
+          <b id="creditCollectedMonth">₹0</b>
+          <small>Credit payments received</small>
+        </article>
+      </div>
+
+      <div class="search-bar">
+        <div class="search-input-wrap">
+          <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="creditSearch" placeholder="Search customer name, phone, GSTIN…" autocomplete="off">
+        </div>
+        <select id="creditFilter" style="width:auto">
+          <option value="all">All</option>
+          <option value="due">Balance Due</option>
+          <option value="settled">Settled</option>
+        </select>
+      </div>
+
+      <div id="creditCustomerList" class="entity-grid"></div>
+    </section>
+
+    <!-- ============================ WARRANTY & SERIAL MANAGER ============================ -->
+    <section id="view-warranty" class="view">
+      <div class="view-head">
+        <div>
+          <small>Appliances &amp; Electronics</small>
+          <h2>Warranty &amp; Serials</h2>
+        </div>
+      </div>
+
+      <div class="kpi-grid three-col">
+        <article class="kpi-card accent">
+          <span class="kpi-label">Active Warranties</span>
+          <b id="warActiveCount">0</b>
+          <small>Covered units</small>
+        </article>
+        <article class="kpi-card warn">
+          <span class="kpi-label">Expiring (≤30d)</span>
+          <b id="warExpiringCount">0</b>
+          <small>Upcoming reminders</small>
+        </article>
+        <article class="kpi-card bad">
+          <span class="kpi-label">Expired</span>
+          <b id="warExpiredCount">0</b>
+          <small>Past warranty</small>
+        </article>
+      </div>
+
+      <article class="card" style="margin-bottom:12px">
+        <h3>Register Serial / Warranty</h3>
+        <form id="warrantyForm" class="stack-form">
+          <div class="two">
+            <label>Link Existing Product (optional)
+              <select id="warItemSelect"></select>
+            </label>
+            <label>Appliance / Product Name *
+              <input id="warItemName" required placeholder="e.g. Samsung 253L Refrigerator">
+            </label>
+          </div>
+          <div class="three">
+            <label>Serial Number *
+              <input id="warSerial" required placeholder="e.g. SN-2026-99812">
+            </label>
+            <label>Brand
+              <input id="warBrand" placeholder="e.g. Samsung, LG, Symphony">
+            </label>
+            <label>Model No.
+              <input id="warModel" placeholder="Optional model">
+            </label>
+          </div>
+          <div class="three">
+            <label>Purchase / Sale Date *
+              <input id="warPurchaseDate" type="date" required>
+            </label>
+            <label>Warranty (Months) *
+              <input id="warMonths" type="number" min="0" step="1" value="12" required>
+            </label>
+            <label>Invoice No.
+              <input id="warInvoice" placeholder="e.g. GST-0012">
+            </label>
+          </div>
+          <div class="two">
+            <label>Customer Name
+              <input id="warCustName" placeholder="Leave blank if in shop stock">
+            </label>
+            <label>Customer Phone
+              <input id="warCustPhone" placeholder="+91 98765 43210">
+            </label>
+          </div>
+          <label>Service / Warranty Notes
+            <input id="warNotes" placeholder="Compressor 10yr warranty, dealer contact…">
+          </label>
+          <div class="actions">
+            <button type="submit" class="primary">Save Serial &amp; Warranty</button>
+          </div>
+        </form>
+      </article>
+
+      <div class="search-bar">
+        <div class="search-input-wrap">
+          <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="warrantySearch" placeholder="Search serial number, customer, phone, appliance…" autocomplete="off">
+        </div>
+      </div>
+
+      <div class="chips" id="warrantyFilterChips" style="margin-bottom:10px">
+        <button type="button" class="chip active" data-wfilter="all">All</button>
+        <button type="button" class="chip" data-wfilter="active">Active</button>
+        <button type="button" class="chip" data-wfilter="expiring">Expiring Soon</button>
+        <button type="button" class="chip" data-wfilter="expired">Expired</button>
+        <button type="button" class="chip" data-wfilter="claimed">Claimed</button>
+        <button type="button" class="chip" data-wfilter="in_stock">In Stock</button>
+      </div>
+
+      <div id="warrantyList" class="entity-grid"></div>
+    </section>
+
+    <!-- ============================ SUPPLIERS =========================== -->
     <section id="view-suppliers" class="view">
       <div class="view-head">
         <div>
-          <small>VENDORS</small>
+          <small>Vendors</small>
           <h2>Suppliers</h2>
         </div>
         <button type="button" class="primary btn-sm" id="toggleSupplierFormBtn">＋ Add Supplier</button>
       </div>
-
-      <article id="supplierFormCard" class="card hidden" style="margin-bottom:12px">
-        <h3 id="supplierFormTitle">Add Supplier</h3>
-        <form id="supplierForm" class="stack-form">
-          <input type="hidden" id="supplierEditId">
-          <div class="two">
-            <label>Supplier Name *
-              <input id="supName" required maxlength="80" placeholder="e.g. Metro Wholesale">
-            </label>
-            <label>Phone
-              <input id="supPhone" placeholder="+91 98765 43210">
-            </label>
-          </div>
-          <div class="two">
-            <label>Email
-              <input id="supEmail" type="email" placeholder="orders@supplier.com">
-            </label>
-            <label>Notes
-              <input id="supNotes" placeholder="Payment terms, delivery days…">
-            </label>
-          </div>
-          <div class="actions">
-            <button type="submit" class="primary">Save Supplier</button>
-            <button type="button" class="secondary" id="cancelSupplierBtn">Cancel</button>
-          </div>
-        </form>
-      </article>
-
+      <div class="search-bar">
+        <div class="search-input-wrap">
+          <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="supplierSearch" placeholder="Search supplier, phone, business…" autocomplete="off">
+        </div>
+      </div>
       <div id="supplierList" class="entity-grid"></div>
     </section>
 
-    <!-- 8. REPORTS & BACKUP -->
-    <section id="view-reports" class="view">
+    <!-- =========================== CATEGORIES =========================== -->
+    <section id="view-categories" class="view">
       <div class="view-head">
         <div>
-          <small>ANALYTICS &amp; DATA</small>
-          <h2>Reports &amp; Backup</h2>
+          <small>Organization</small>
+          <h2>Categories</h2>
         </div>
-        <button type="button" class="secondary btn-sm" id="exportCsvBtn">Export CSV</button>
+      </div>
+      <article class="card">
+        <form id="categoryForm" class="inline-form" style="display:flex;gap:8px">
+          <input id="newCategoryName" placeholder="New category name (e.g. Appliances, Coolers, Cables)…" maxlength="40" required>
+          <button type="submit" class="primary">Add</button>
+        </form>
+      </article>
+      <div id="categoryList" class="entity-grid" style="margin-top:12px"></div>
+    </section>
+
+    <!-- ============================ ANALYTICS & PRICE TRACKER =========================== -->
+    <section id="view-analytics" class="view">
+      <div class="view-head">
+        <div>
+          <small>Insights &amp; Price Tracker</small>
+          <h2>Analytics</h2>
+        </div>
+      </div>
+
+      <div class="kpi-grid four">
+        <article class="kpi-card">
+          <span class="kpi-label">Inventory Cost</span>
+          <b id="anCost">₹0</b>
+          <small>Unsold stock cost</small>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Retail Value</span>
+          <b id="anRetail">₹0</b>
+          <small>Unsold stock retail</small>
+        </article>
+        <article class="kpi-card accent">
+          <span class="kpi-label">Potential Profit</span>
+          <b id="anPotential">₹0</b>
+          <small id="anPotentialMargin">0% margin</small>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Actual Net Profit</span>
+          <b id="anRealized">₹0</b>
+          <small>After shop expenses</small>
+        </article>
       </div>
 
       <div class="dash-grid">
         <article class="card">
-          <h3>Category Value Distribution</h3>
-          <div id="reportCategoryChart" class="chart-wrap"></div>
+          <h3>Category Inventory Value</h3>
+          <div id="anCategoryChart" class="chart-wrap"></div>
         </article>
         <article class="card">
-          <h3>Top Profit Potential Items</h3>
-          <div id="reportProfitChart" class="chart-wrap"></div>
+          <h3>Monthly Revenue vs Spend</h3>
+          <div id="anPurchaseChart" class="chart-wrap"></div>
         </article>
       </div>
 
-      <article class="card" style="margin-top:12px">
-        <h3>Backup &amp; Restore</h3>
-        <p class="hint">Local-first storage (`joy-stock-manager-v1`). Download regular JSON backups or sync with your Google Drive app data.</p>
-        <div class="actions">
-          <button type="button" class="primary" id="downloadBackup">Download JSON Backup</button>
-          <label class="file-btn secondary">
-            Restore JSON Backup
-            <input id="restoreFile" type="file" accept="application/json,.json" hidden>
-          </label>
+      <article class="card" style="margin-bottom:12px">
+        <h3>Product Margins</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Product</th><th class="num">Buy</th><th class="num">Sell</th><th class="num">Margin</th><th class="num">Stock</th></tr></thead>
+            <tbody id="anMarginTable"></tbody>
+          </table>
         </div>
-        <hr>
-        <h3>Google Drive Backup</h3>
-        <label>Google OAuth Client ID
-          <input id="googleClientId" placeholder="xxxxx.apps.googleusercontent.com">
-        </label>
-        <div class="actions">
-          <button type="button" class="primary" id="connectDrive">Connect Google Drive</button>
-          <button type="button" class="secondary" id="driveBackup" disabled>Back up now</button>
+      </article>
+
+      <div class="dash-grid">
+        <article class="card">
+          <h3>Price History Tracker (Buy, Sell &amp; Margin)</h3>
+          <div id="anPriceChanges" class="tx-list"></div>
+        </article>
+        <article class="card">
+          <h3>Low-Stock Statistics</h3>
+          <div id="anLowStats" class="chart-wrap"></div>
+        </article>
+      </div>
+
+      <article class="card">
+        <div class="card-head">
+          <h3>Stock Movement History</h3>
+          <select id="movementFilterType" style="width:auto;min-height:30px;padding:4px 26px 4px 8px;font-size:11px">
+            <option value="">All types</option>
+            <option value="purchase">Purchase</option>
+            <option value="sale">Sale</option>
+            <option value="in">Stock in</option>
+            <option value="out">Stock out</option>
+            <option value="adjustment">Adjustment</option>
+            <option value="damaged">Damaged</option>
+            <option value="returned">Returned</option>
+            <option value="transfer">Transfer</option>
+            <option value="correction">Correction</option>
+          </select>
         </div>
-        <p id="driveStatus" class="hint" style="margin-top:8px">Not connected.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Product</th><th>Type</th><th class="num">Before</th><th class="num">Change</th><th class="num">After</th><th>Reason</th></tr></thead>
+            <tbody id="movementHistoryTable"></tbody>
+          </table>
+        </div>
       </article>
     </section>
 
-    <!-- 9. ADD / EDIT PRODUCT -->
-    <section id="view-add" class="view">
+    <!-- ============================= REPORTS ============================= -->
+    <section id="view-reports" class="view">
       <div class="view-head">
         <div>
-          <small>PRODUCT DETAILS</small>
+          <small>Business Intelligence</small>
+          <h2>Reports</h2>
+        </div>
+      </div>
+
+      <article class="card">
+        <div class="three" style="margin-bottom:8px">
+          <label style="margin:0">Report Type
+            <select id="reportType">
+              <option value="pnl">Profit &amp; Loss (Net Profit)</option>
+              <option value="gst">GST &amp; Non-GST Tax Summary</option>
+              <option value="sales">Sales, Returns &amp; Cancellations</option>
+              <option value="cashbook">Expenses &amp; Cashbook</option>
+              <option value="valuation">Inventory Valuation</option>
+              <option value="deadstock">Dead Stock Report</option>
+              <option value="supplier">Supplier Spending</option>
+              <option value="credits">Customer Credit Receivables</option>
+              <option value="warranty">Warranty &amp; Serials</option>
+              <option value="price">Price &amp; Margin Changes</option>
+            </select>
+          </label>
+          <label style="margin:0">Period
+            <select id="reportPeriod">
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly (7 days)</option>
+              <option value="monthly" selected>Monthly</option>
+              <option value="yearly">Yearly</option>
+              <option value="custom">Custom Range</option>
+              <option value="all">All Time</option>
+            </select>
+          </label>
+          <label style="margin:0">Reference Date
+            <input id="reportDate" type="date">
+          </label>
+        </div>
+
+        <div id="reportCustomDates" class="two hidden" style="margin-bottom:8px">
+          <label style="margin:0">From Date
+            <input id="reportFrom" type="date">
+          </label>
+          <label style="margin:0">To Date
+            <input id="reportTo" type="date">
+          </label>
+        </div>
+
+        <div class="report-toolbar">
+          <button type="button" class="primary btn-sm" id="generateReportBtn">Generate</button>
+          <button type="button" class="secondary btn-sm" id="exportReportCsv">Export CSV</button>
+          <button type="button" class="secondary btn-sm" id="exportReportExcel">Export Excel</button>
+          <button type="button" class="secondary btn-sm" id="exportReportPdf">Print / PDF</button>
+        </div>
+        <div id="reportOutput"></div>
+      </article>
+    </section>
+
+    <!-- ============================ SETTINGS ============================ -->
+    <section id="view-settings" class="view">
+      <div class="view-head">
+        <div>
+          <small>Preferences &amp; GST Setup</small>
+          <h2>Settings</h2>
+        </div>
+      </div>
+
+      <article class="card settings-card">
+        <h3>Appearance</h3>
+        <div class="settings-row">
+          <div>
+            <b>Dark / light mode</b>
+            <div class="hint">Royal Gold dark and light palettes.</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="settingsDarkToggle"><span></span></label>
+        </div>
+        <div class="settings-row">
+          <div>
+            <b>Theme</b>
+            <div class="hint">Royal Gold by default. Legacy themes preserved.</div>
+          </div>
+          <select id="settingsTheme" style="width:auto;min-width:150px">
+            <option value="royal-dark">Royal Gold Dark</option>
+            <option value="royal-light">Royal Gold Light</option>
+            <option value="antigem-midnight">AntiGem Midnight</option>
+            <option value="antigem-emerald">AntiGem Emerald</option>
+            <option value="antigem-nebula">AntiGem Nebula</option>
+            <option value="antigem-light">AntiGem Daylight</option>
+            <option value="classic">Classic Navy</option>
+          </select>
+        </div>
+      </article>
+
+      <article class="card settings-card">
+        <h3>Shop &amp; GST Billing Details</h3>
+        <div class="two">
+          <label>Shop Name
+            <input id="settingsShopName" maxlength="60" placeholder="JOY STOCK MANAGER">
+          </label>
+          <label>Phone
+            <input id="settingsShopPhone" placeholder="+91 98765 43210">
+          </label>
+        </div>
+        <div class="two">
+          <label>Email
+            <input id="settingsShopEmail" type="email" placeholder="shop@example.com">
+          </label>
+          <label>Shop GSTIN
+            <input id="settingsShopGstin" maxlength="15" placeholder="e.g. 27ABCDE1234F1Z5">
+          </label>
+        </div>
+        <label>Shop Address
+          <textarea id="settingsShopAddress" placeholder="Full shop address printed on GST invoices"></textarea>
+        </label>
+        <div class="two">
+          <label>Shop State
+            <input id="settingsShopState" placeholder="e.g. Maharashtra">
+          </label>
+          <label>State Code
+            <input id="settingsShopStateCode" maxlength="4" placeholder="e.g. 27">
+          </label>
+        </div>
+        <div class="two">
+          <label>Default Billing Mode
+            <select id="settingsDefaultBillMode">
+              <option value="gst">GST Tax Invoice</option>
+              <option value="non-gst">Non-GST Bill / Cash Memo</option>
+            </select>
+          </label>
+          <div class="settings-row" style="border:0;padding:16px 0 0">
+            <div><b style="font-size:12px">Default GST-Inclusive</b><div class="hint">Sell prices include GST</div></div>
+            <label class="switch"><input type="checkbox" id="settingsGstInclusive"><span></span></label>
+          </div>
+        </div>
+        <div class="two">
+          <label>GST Invoice Prefix
+            <input id="settingsGstPrefix" maxlength="12" placeholder="GST-">
+          </label>
+          <label>Next GST Invoice No.
+            <input id="settingsNextGstSeq" type="number" min="1" step="1">
+          </label>
+        </div>
+        <div class="two">
+          <label>Non-GST Bill Prefix
+            <input id="settingsNonGstPrefix" maxlength="12" placeholder="BILL-">
+          </label>
+          <label>Next Non-GST Bill No.
+            <input id="settingsNextNonGstSeq" type="number" min="1" step="1">
+          </label>
+        </div>
+        <label>Invoice Footer / Terms
+          <input id="settingsInvoiceFooter" maxlength="200" placeholder="Thank you for your business!">
+        </label>
+      </article>
+
+      <article class="card settings-card">
+        <h3>Inventory &amp; Scanner Preferences</h3>
+        <div class="two">
+          <label>Default Low-Stock Threshold
+            <input id="settingsLowStock" type="number" min="0" step="1">
+          </label>
+          <label>Dead Stock Threshold (Days)
+            <input id="settingsDeadStockDays" type="number" min="1" step="1">
+          </label>
+        </div>
+        <div class="settings-row">
+          <div>
+            <b>Scanner beep</b>
+            <div class="hint">Play a confirmation tone when a barcode is captured.</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="settingsBeep" checked><span></span></label>
+        </div>
+      </article>
+
+      <article class="card settings-card">
+        <h3>Stock Locations</h3>
+        <p class="hint">Used for location balances and stock transfers. “Main Store” always exists.</p>
+        <form id="locationForm" style="display:flex;gap:8px;margin:8px 0">
+          <input id="newLocationName" placeholder="New location (e.g. Backroom, Warehouse)" maxlength="40">
+          <button type="submit" class="primary">Add</button>
+        </form>
+        <div id="locationList" class="pill-row"></div>
+      </article>
+
+      <article class="card settings-card">
+        <h3>About</h3>
+        <p class="hint">JOY STOCK MANAGER · Royal Gold Edition · v3.0<br>Local-first shop management with GST/Non-GST billing, daily cashbook, credit ledger, warranty manager, and automatic data protection.</p>
+      </article>
+    </section>
+
+    <!-- ============================= BACKUP & DATA PROTECTION ============================= -->
+    <section id="view-backup" class="view">
+      <div class="view-head">
+        <div>
+          <small>Stronger Data Protection</small>
+          <h2>Backup &amp; Restore</h2>
+        </div>
+        <span class="badge" id="backupStatusBadge">Checking…</span>
+      </div>
+
+      <article class="card" style="margin-bottom:12px">
+        <h3>Local Backup &amp; Restore</h3>
+        <p class="hint" id="androidStorageHint">Creates checksum-verified JSON backups with duplicate &amp; corruption protection, plus automatic pre-restore safety snapshots.</p>
+        <div class="actions">
+          <button type="button" class="primary" id="downloadBackup">Download JSON Backup</button>
+          <button type="button" class="secondary" id="savePickerBackup">Save to Phone / Drive Picker</button>
+          <button type="button" class="secondary" id="shareBackupBtn">Share Backup</button>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary" id="openPickerRestoreBtn">Restore Backup File (Phone / Drive)</button>
+          <label class="file-btn secondary">
+            Browse File (Web)
+            <input id="restoreFile" type="file" accept=".json,application/json,text/plain" hidden>
+          </label>
+          <button type="button" class="danger-soft hidden" id="undoLastRestoreBtn">Undo Last Restore</button>
+        </div>
+        <hr>
+        <h3>Automatic Daily Backups</h3>
+        <div class="settings-row">
+          <div>
+            <b>Automatic daily snapshot</b>
+            <div class="hint">Saves an on-device backup every day automatically (skips duplicates).</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="autoBackupToggle" checked><span></span></label>
+        </div>
+        <div class="settings-row">
+          <div>
+            <b>Auto-save daily file to Android Downloads</b>
+            <div class="hint">Writes daily backup into Downloads/JOY-STOCK-MANAGER/ in the APK.</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="autoBackupDownloadsToggle"><span></span></label>
+        </div>
+        <div class="settings-row">
+          <div>
+            <b>Auto-sync daily backup to Google Drive</b>
+            <div class="hint">Uploads daily backup when Google Drive is connected.</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="autoBackupDriveToggle"><span></span></label>
+        </div>
+        <div class="actions">
+          <button type="button" class="secondary btn-sm" id="runAutoBackupNowBtn">Save Snapshot Now</button>
+          <button type="button" class="secondary btn-sm" id="exportCsvBtn">Export Products CSV</button>
+          <label class="file-btn secondary btn-sm">
+            Import Products CSV
+            <input id="importCsvFile" type="file" accept=".csv,text/csv" hidden>
+          </label>
+        </div>
+      </article>
+
+      <article class="card" style="margin-bottom:12px">
+        <div class="card-head">
+          <h3>Google Drive Cloud Backup &amp; Direct Restore</h3>
+          <span class="badge" id="driveConnBadge">Disconnected</span>
+        </div>
+        <div class="two">
+          <label>Google OAuth Client ID
+            <input id="googleClientId" placeholder="xxxxx.apps.googleusercontent.com">
+          </label>
+          <label>Client Secret (only if Desktop OAuth client requires it)
+            <input id="googleClientSecret" type="password" placeholder="Optional">
+          </label>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary" id="connectDrive">Connect Google Drive</button>
+          <button type="button" class="secondary" id="driveBackup" disabled>Back Up to Drive</button>
+          <button type="button" class="secondary" id="driveRefreshBtn" disabled>Refresh Drive Backups</button>
+          <button type="button" class="ghost btn-sm" id="driveTokenBtn">Paste Access Token</button>
+        </div>
+        <p id="driveStatus" class="hint" style="margin-top:8px">Not connected. Tip: you can also use "Save / Restore via Phone / Drive Picker" above without any Client ID.</p>
+        <div class="section-title"><h3>Google Drive Backup History</h3></div>
+        <div id="driveBackupHistory" class="tx-list"></div>
+      </article>
+
+      <article class="card" style="margin-bottom:12px">
+        <h3>On-Device Backup History</h3>
+        <div id="backupHistoryList" class="tx-list"></div>
+      </article>
+
+      <article class="card">
+        <h3>Data Summary</h3>
+        <div class="detailgrid" id="backupStats"></div>
+      </article>
+    </section>
+
+    <!-- ========================== PRODUCT FORM ========================== -->
+    <section id="view-product-form" class="view">
+      <div class="view-head">
+        <div>
+          <small>Product details</small>
           <h2 id="formTitle">Add New Product</h2>
         </div>
         <button type="button" class="secondary btn-sm" id="cancelEdit">Cancel</button>
@@ -425,12 +1250,10 @@
         <form id="itemForm" class="stack-form">
           <input type="hidden" id="itemId">
           <div class="img-upload-row">
-            <div id="imagePreviewBox" class="img-preview">
-              <span>No Image</span>
-            </div>
+            <div id="imagePreviewBox" class="img-preview"><span>No image</span></div>
             <div class="img-upload-controls">
-              <label>Product Image (Upload or URL)
-                <input id="imageUrl" placeholder="Paste image URL or upload below">
+              <label>Product Image (URL or upload)
+                <input id="imageUrl" placeholder="Paste an image URL or upload below">
               </label>
               <div class="actions" style="margin-top:6px">
                 <label class="file-btn secondary btn-sm">
@@ -444,7 +1267,7 @@
 
           <div class="two">
             <label>Product Name *
-              <input id="name" required maxlength="100" placeholder="e.g. USB-C Fast Cable">
+              <input id="name" required maxlength="100" placeholder="e.g. Samsung 253L Refrigerator">
             </label>
             <label>SKU
               <input id="sku" maxlength="40" placeholder="Auto-generated if blank">
@@ -459,18 +1282,38 @@
               </div>
             </label>
             <label>Category
-              <input id="category" list="categoryDatalist" placeholder="e.g. Accessories">
+              <input id="category" list="categoryDatalist" placeholder="e.g. Appliances, Coolers">
             </label>
           </div>
 
           <div class="two">
-            <label>Purchase Date *
-              <input id="purchaseDate" type="date" required>
+            <label>Brand
+              <input id="brand" list="brandDatalist" placeholder="e.g. Samsung, LG, JoyTech">
             </label>
             <label>Supplier
-              <input id="supplier" list="supplierDatalist" placeholder="Supplier / shop name">
+              <input id="supplier" list="supplierDatalist" placeholder="Supplier / distributor name">
             </label>
           </div>
+
+          <div class="two">
+            <label>HSN / SAC Code
+              <input id="hsn" maxlength="16" placeholder="e.g. 8418, 8479">
+            </label>
+            <label>Default GST Rate (%)
+              <select id="gstRate">
+                <option value="0">0% (Exempt)</option>
+                <option value="3">3%</option>
+                <option value="5">5%</option>
+                <option value="12">12%</option>
+                <option value="18" selected>18%</option>
+                <option value="28">28%</option>
+              </select>
+            </label>
+          </div>
+
+          <label>Description
+            <textarea id="description" maxlength="500" placeholder="Optional specs, capacity, color…"></textarea>
+          </label>
 
           <div class="three">
             <label>Buy Price (₹) *
@@ -479,17 +1322,43 @@
             <label>Selling Price (₹) *
               <input id="sellPrice" type="number" min="0" step="0.01" required>
             </label>
-            <label>Quantity *
+            <label>Market / MRP Value (₹)
+              <input id="marketPrice" type="number" min="0" step="0.01" placeholder="Optional">
+            </label>
+          </div>
+
+          <div class="three">
+            <label id="qtyLabel">Quantity *
               <input id="quantity" type="number" min="0" step="1" required value="1">
+            </label>
+            <label>Low-Stock Threshold
+              <input id="minStock" type="number" min="0" step="1" value="5">
+            </label>
+            <label>Unit of Measurement
+              <input id="unit" list="unitDatalist" placeholder="pcs">
+            </label>
+          </div>
+          <p class="hint hidden" id="qtyEditHint">Quantity and price edits are recorded automatically in Stock &amp; Price History.</p>
+
+          <div class="two">
+            <div class="settings-row" style="border:0;padding:12px 0 0">
+              <div><b style="font-size:12px">Track Serial / Warranty</b><div class="hint">Prompt serials &amp; expiry on sale</div></div>
+              <label class="switch"><input type="checkbox" id="trackWarranty"><span></span></label>
+            </div>
+            <label>Default Warranty (Months)
+              <input id="warrantyMonths" type="number" min="0" step="1" value="12">
             </label>
           </div>
 
           <div class="two">
-            <label>Market / Replacement Value (₹)
-              <input id="marketPrice" type="number" min="0" step="0.01" placeholder="Optional">
+            <label>Purchase Date *
+              <input id="purchaseDate" type="date" required>
             </label>
-            <label>Low-Stock Alert Threshold
-              <input id="minStock" type="number" min="0" step="1" value="5">
+            <label>Status
+              <select id="status">
+                <option value="active">Active</option>
+                <option value="inactive">Inactive / archived</option>
+              </select>
             </label>
           </div>
 
@@ -502,25 +1371,28 @@
   </main>
 
   <datalist id="categoryDatalist"></datalist>
+  <datalist id="brandDatalist"></datalist>
   <datalist id="supplierDatalist"></datalist>
+  <datalist id="unitDatalist"></datalist>
+  <datalist id="creditCustomerDatalist"></datalist>
 
-  <!-- BOTTOM NAVIGATION BAR -->
+  <!-- ========================= BOTTOM NAVIGATION ====================== -->
   <nav class="bottom-nav" aria-label="Main navigation">
     <button type="button" class="bnav-item active" data-nav="dashboard">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
       <span>Home</span>
     </button>
-    <button type="button" class="bnav-item" data-nav="products">
+    <button type="button" class="bnav-item" data-nav="inventory">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-      <span>Products</span>
+      <span>Inventory</span>
     </button>
     <button type="button" class="bnav-scan" data-nav="scanner" aria-label="Scan barcode">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
       <span>Scan</span>
     </button>
     <button type="button" class="bnav-item" data-nav="sales">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
-      <span>Sales</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+      <span>Sales POS</span>
     </button>
     <button type="button" class="bnav-item" id="moreMenuBtn">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
@@ -528,58 +1400,334 @@
     </button>
   </nav>
 
-  <!-- MORE NAVIGATION SHEET -->
-  <dialog id="moreDialog" class="sheet-dialog">
-    <div class="head">
-      <h3>Shop Management</h3>
+  <!-- ============================ MORE SHEET ========================== -->
+  <dialog id="moreDialog">
+    <div class="dialog-head">
+      <div><small>Manage</small><h3>Shop Modules</h3></div>
       <button type="button" id="closeMoreBtn" class="secondary btn-xs">✕</button>
     </div>
-    <div class="more-grid">
-      <button type="button" class="more-tile" data-nav="categories">
-        <b>Categories</b>
-        <span>Group products</span>
-      </button>
-      <button type="button" class="more-tile" data-nav="suppliers">
-        <b>Suppliers</b>
-        <span>Vendor directory</span>
-      </button>
-      <button type="button" class="more-tile" data-nav="purchases">
-        <b>Purchases</b>
-        <span>Restock &amp; costs</span>
-      </button>
-      <button type="button" class="more-tile" data-nav="reports">
-        <b>Reports &amp; Backup</b>
-        <span>Charts, CSV &amp; Drive</span>
-      </button>
+    <div class="dialog-body">
+      <div class="more-grid">
+        <button type="button" class="more-tile" data-nav="cashbook"><b>Daily Cashbook</b><span>Expenses &amp; net profit</span></button>
+        <button type="button" class="more-tile" data-nav="credits"><b>Credit Ledger</b><span>Customer udhar &amp; dues</span></button>
+        <button type="button" class="more-tile" data-nav="warranty"><b>Warranties</b><span>Serials &amp; expiry</span></button>
+        <button type="button" class="more-tile" data-nav="purchases"><b>Purchases</b><span>Restock &amp; invoices</span></button>
+        <button type="button" class="more-tile" data-nav="reports"><b>Reports</b><span>P&amp;L, GST &amp; exports</span></button>
+        <button type="button" class="more-tile" data-nav="analytics"><b>Analytics</b><span>Margins &amp; price log</span></button>
+        <button type="button" class="more-tile" data-nav="suppliers"><b>Suppliers</b><span>Vendor directory</span></button>
+        <button type="button" class="more-tile" data-nav="categories"><b>Categories</b><span>Group products</span></button>
+        <button type="button" class="more-tile" data-nav="backup"><b>Backup &amp; Drive</b><span>Auto &amp; cloud restore</span></button>
+        <button type="button" class="more-tile" data-nav="settings"><b>Settings</b><span>GSTIN, shop &amp; theme</span></button>
+      </div>
     </div>
   </dialog>
 
-  <!-- PRODUCT DETAIL MODAL -->
+  <!-- ========================= INVOICE PREVIEW & PRINT ======================= -->
+  <dialog id="invoiceDialog" class="dialog-wide">
+    <div class="dialog-head">
+      <div><small>Document Preview</small><h3 id="invoiceDialogTitle">Invoice</h3></div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <div class="seg-toggle" style="padding:2px">
+          <button type="button" class="seg-btn btn-xs active" data-inv-fmt="a4">A4 GST</button>
+          <button type="button" class="seg-btn btn-xs" data-inv-fmt="thermal">80mm</button>
+        </div>
+        <button type="button" id="closeInvoiceDialog" class="secondary btn-xs">✕</button>
+      </div>
+    </div>
+    <div class="dialog-body" style="background:#f8f8f8;color:#111">
+      <div id="invoicePrintArea"></div>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" id="shareInvoiceBtn" class="secondary btn-sm">Share / Save HTML</button>
+      <button type="button" id="printInvoiceBtn" class="primary btn-sm">Print / Save PDF</button>
+    </div>
+  </dialog>
+
+  <!-- ========================= SALES RETURN MODAL ======================= -->
+  <dialog id="returnDialog">
+    <div class="dialog-head">
+      <div><small>Return Record</small><h3 id="returnDialogTitle">Sales Return</h3></div>
+      <button type="button" id="closeReturnDialog" class="secondary btn-xs">✕</button>
+    </div>
+    <form id="returnForm">
+      <div class="dialog-body">
+        <div id="returnItemsBody" class="tx-list" style="margin-bottom:10px"></div>
+        <div class="two">
+          <label>Return Date *
+            <input id="returnDate" type="date" required>
+          </label>
+          <label>Refund Mode
+            <select id="returnRefundMode">
+              <option value="cash">Cash Refund (Log in Cashbook)</option>
+              <option value="upi">UPI Refund (Log in Cashbook)</option>
+              <option value="credit_adjust">Adjust in Customer Credit Ledger</option>
+              <option value="none">Replacement / Store Credit</option>
+            </select>
+          </label>
+        </div>
+        <label>Reason
+          <input id="returnReason" placeholder="Defective unit, size issue, customer return…">
+        </label>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="cancelReturnBtn" class="secondary">Cancel</button>
+        <button type="submit" class="primary">Confirm Return &amp; Restore Stock</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ========================= CREDIT CUSTOMER DIALOG ======================= -->
+  <dialog id="creditCustomerDialog">
+    <div class="dialog-head">
+      <div><small>Credit Ledger</small><h3>Add Credit Customer</h3></div>
+      <button type="button" id="closeCreditCustomerDialog" class="secondary btn-xs">✕</button>
+    </div>
+    <form id="creditCustomerForm">
+      <div class="dialog-body">
+        <div class="two">
+          <label>Customer Name *
+            <input id="ccName" required placeholder="e.g. Rajesh Verma">
+          </label>
+          <label>Phone
+            <input id="ccPhone" placeholder="+91 98765 43210">
+          </label>
+        </div>
+        <div class="two">
+          <label>Opening Balance (₹)
+            <input id="ccOpening" type="number" min="0" step="0.01" value="0">
+          </label>
+          <label>Credit Limit (₹)
+            <input id="ccLimit" type="number" min="0" step="0.01" value="0">
+          </label>
+        </div>
+        <label>GSTIN (optional)
+          <input id="ccGstin" maxlength="15" placeholder="Customer GSTIN">
+        </label>
+        <label>Address
+          <input id="ccAddress" placeholder="Street, area, city">
+        </label>
+        <label>Notes
+          <input id="ccNotes" placeholder="Payment schedule, reference…">
+        </label>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="cancelCreditCustomerBtn" class="secondary">Cancel</button>
+        <button type="submit" class="primary">Save Customer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ========================= CREDIT DETAIL & PAYMENT ======================= -->
+  <dialog id="creditDetailDialog">
+    <div class="dialog-head">
+      <div>
+        <small>Customer Ledger</small>
+        <h3 id="creditDetailTitle">Customer</h3>
+        <div id="creditDetailMeta" class="hint"></div>
+      </div>
+      <button type="button" id="closeCreditDetail" class="secondary btn-xs">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div class="kpi-card warn" style="margin-bottom:10px">
+        <span class="kpi-label">Current Outstanding Balance</span>
+        <b id="creditDetailBalance">₹0</b>
+      </div>
+      <form id="creditPayForm" class="card" style="padding:10px;margin-bottom:12px">
+        <h4 style="margin-bottom:6px">Receive Payment</h4>
+        <div class="three">
+          <label style="margin:0">Amount (₹) *
+            <input id="creditPayAmount" type="number" min="0.01" step="0.01" required>
+          </label>
+          <label style="margin:0">Date *
+            <input id="creditPayDate" type="date" required>
+          </label>
+          <label style="margin:0">Mode
+            <select id="creditPayMode">
+              <option value="Cash">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="Bank">Bank</option>
+            </select>
+          </label>
+        </div>
+        <label>Note
+          <input id="creditPayNote" placeholder="Partial payment, receipt ref…">
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;margin:6px 0">
+          <input type="checkbox" id="creditPostCashbook" checked style="width:auto;min-height:0">
+          <span>Also record Cash Received in Daily Cashbook</span>
+        </label>
+        <button type="submit" class="primary btn-sm" style="width:100%">Record Payment</button>
+      </form>
+      <div class="section-title"><h3>Payment &amp; Bill History</h3></div>
+      <div id="creditLedgerHistory" class="timeline"></div>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" id="creditShareReminder" class="secondary btn-sm">Share Reminder</button>
+      <button type="button" id="creditDeleteBtn" class="danger-soft btn-sm">Delete Customer</button>
+    </div>
+  </dialog>
+
+  <!-- ========================= PRODUCT DETAIL ========================= -->
   <dialog id="detailDialog">
-    <div class="head">
-      <h2 id="detailName" style="margin:0">Product</h2>
+    <div class="dialog-head">
+      <div style="min-width:0"><small>Product detail</small><h2 id="detailName">Product</h2></div>
       <button type="button" id="closeDetail" class="secondary btn-xs" aria-label="Close">✕</button>
     </div>
-    <div id="detailBody"></div>
-    <div class="actions">
-      <button type="button" id="detailSellBtn" class="primary">Record Sale</button>
-      <button type="button" id="detailPurchaseBtn" class="secondary">Restock</button>
-      <button type="button" id="editDetail" class="secondary">Edit</button>
-      <button type="button" id="deleteDetail" class="danger">Delete</button>
+    <div id="detailBody" class="dialog-body"></div>
+    <div class="dialog-actions">
+      <button type="button" id="detailSellBtn" class="primary btn-sm">Add to Bill</button>
+      <button type="button" id="detailPurchaseBtn" class="secondary btn-sm">Restock</button>
+      <button type="button" id="detailAdjustBtn" class="secondary btn-sm">Update Stock</button>
+      <button type="button" id="editDetail" class="secondary btn-sm">Edit</button>
+      <button type="button" id="duplicateDetail" class="secondary btn-sm">Duplicate</button>
+      <button type="button" id="deleteDetail" class="danger-soft btn-sm">Delete</button>
     </div>
   </dialog>
 
-  <!-- CONFIRMATION MODAL -->
+  <!-- ========================== STOCK MOVEMENT ======================= -->
+  <dialog id="stockDialog">
+    <div class="dialog-head">
+      <div><small>Inventory</small><h3 id="stockItemName">Update stock</h3></div>
+      <button type="button" id="stockCancel" class="secondary btn-xs">✕</button>
+    </div>
+    <form id="stockForm">
+      <div class="dialog-body">
+        <input type="hidden" id="stockItemId">
+        <label id="stockProductWrap" class="hidden">Product
+          <select id="stockProductSelect"></select>
+        </label>
+        <div class="two">
+          <label>Movement Type
+            <select id="stockType">
+              <option value="in">Add stock (in)</option>
+              <option value="out">Remove stock (out)</option>
+              <option value="adjustment">Adjust to exact quantity</option>
+              <option value="damaged">Damaged</option>
+              <option value="returned">Returned</option>
+              <option value="transfer">Transfer between locations</option>
+            </select>
+          </label>
+          <label id="stockQtyWrap">Quantity
+            <input id="stockQty" type="number" min="0" step="1" value="1" required>
+          </label>
+        </div>
+        <p class="hint" id="stockCurrentQty">Current quantity: 0</p>
+        <label id="stockLocationWrap">Location
+          <select id="stockLocation"></select>
+        </label>
+        <div class="two hidden" id="stockTransferWrap">
+          <label>From location
+            <select id="stockFromLocation"></select>
+          </label>
+          <label>To location
+            <select id="stockToLocation"></select>
+          </label>
+        </div>
+        <label>Reason
+          <input id="stockReason" maxlength="120" placeholder="e.g. Supplier delivery, damaged in transit…">
+        </label>
+        <label>Notes
+          <input id="stockNote" maxlength="200" placeholder="Optional details">
+        </label>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="stockCancelBtn" class="secondary">Cancel</button>
+        <button type="submit" class="primary">Save Movement</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ========================= PURCHASE DETAIL ======================= -->
+  <dialog id="purchaseDetailDialog">
+    <div class="dialog-head">
+      <div><small>Purchase invoice</small><h3 id="purchaseDetailTitle">Invoice</h3></div>
+      <button type="button" id="closePurchaseDetail" class="secondary btn-xs">✕</button>
+    </div>
+    <div id="purchaseDetailBody" class="dialog-body"></div>
+    <div class="dialog-actions">
+      <button type="button" id="purchaseMarkPaid" class="primary btn-sm">Mark as paid</button>
+      <button type="button" id="closePurchaseDetailBtn" class="secondary btn-sm">Close</button>
+    </div>
+  </dialog>
+
+  <!-- ========================= SUPPLIER DIALOG ======================= -->
+  <dialog id="supplierDialog">
+    <div class="dialog-head">
+      <div><small>Vendor</small><h3 id="supplierFormTitle">Add Supplier</h3></div>
+      <button type="button" id="closeSupplierDialog" class="secondary btn-xs">✕</button>
+    </div>
+    <form id="supplierForm">
+      <div class="dialog-body">
+        <input type="hidden" id="supplierEditId">
+        <div class="two">
+          <label>Supplier Name *
+            <input id="supName" required maxlength="80" placeholder="e.g. Apex Appliance Distributors">
+          </label>
+          <label>Business Name
+            <input id="supBusiness" maxlength="80" placeholder="Registered business name">
+          </label>
+        </div>
+        <div class="two">
+          <label>Contact Person
+            <input id="supContact" maxlength="80" placeholder="e.g. Rahul">
+          </label>
+          <label>Phone
+            <input id="supPhone" placeholder="+91 98765 43210">
+          </label>
+        </div>
+        <div class="two">
+          <label>Email
+            <input id="supEmail" type="email" placeholder="orders@supplier.com">
+          </label>
+          <label>Outstanding Payment (₹)
+            <input id="supOutstanding" type="number" min="0" step="0.01" value="0">
+          </label>
+        </div>
+        <label>Address
+          <textarea id="supAddress" maxlength="300" placeholder="Street, city, pin code"></textarea>
+        </label>
+        <label>Notes
+          <input id="supNotes" maxlength="200" placeholder="Payment terms, delivery days…">
+        </label>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="cancelSupplierBtn" class="secondary">Cancel</button>
+        <button type="submit" class="primary">Save Supplier</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- =========================== PROMPT DIALOG ======================== -->
+  <dialog id="promptDialog">
+    <div class="dialog-head"><h3 id="promptTitle">Input</h3></div>
+    <div class="dialog-body">
+      <label id="promptLabel">Value
+        <input id="promptInput" maxlength="500">
+      </label>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" id="promptCancel" class="secondary">Cancel</button>
+      <button type="button" id="promptOk" class="primary">Confirm</button>
+    </div>
+  </dialog>
+
+  <!-- ========================= CONFIRM DIALOG ======================== -->
   <dialog id="confirmDialog">
-    <h3 id="confirmTitle" style="margin-top:0">Confirm</h3>
-    <p id="confirmMessage" class="hint"></p>
-    <div class="actions">
+    <div class="dialog-head"><h3 id="confirmTitle">Confirm</h3></div>
+    <div class="dialog-body"><p id="confirmMessage" class="hint" style="white-space:pre-line"></p></div>
+    <div class="dialog-actions">
       <button type="button" id="confirmCancel" class="secondary">Cancel</button>
       <button type="button" id="confirmOk" class="danger">Confirm</button>
     </div>
   </dialog>
 
   <div id="toast" class="toast"></div>
+  <script src="js/state.js"></script>
+  <script src="js/backup.js"></script>
+  <script src="js/modules.js"></script>
+  <script src="js/billing.js"></script>
+  <script src="js/scanner.js"></script>
+  <script src="js/reports.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1,9 +1,15 @@
-const CACHE_NAME = 'joy-stock-manager-v2';
+const CACHE_NAME = 'joy-stock-manager-v3';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './js/state.js',
+  './js/backup.js',
+  './js/modules.js',
+  './js/billing.js',
+  './js/scanner.js',
+  './js/reports.js',
   './manifest.webmanifest',
   './icon.svg'
 ];

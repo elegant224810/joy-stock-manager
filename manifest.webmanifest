@@ -3,8 +3,8 @@
   "short_name": "JOY STOCK",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#080a10",
-  "theme_color": "#080a10",
+  "background_color": "#0b0b0d",
+  "theme_color": "#0b0b0d",
   "icons": [
     {
       "src": "icon.svg",

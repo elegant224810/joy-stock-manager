@@ -1,0 +1,9 @@
+_site/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/www/
+android/local.properties
+*.apk
+node_modules/
+.DS_Store
