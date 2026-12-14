@@ -199,8 +199,28 @@
   }
 
   function setImagePreview(src) {
-    currentImageData = src || '';
-    $('imagePreviewBox').innerHTML = src ? `<img src="${S.esc(src)}" alt="Preview">` : `<span>No image</span>`;
+    const clean = C.sanitizeImageUrl(src || '');
+    currentImageData = clean;
+    $('imagePreviewBox').innerHTML = clean ? `<img src="${S.esc(clean)}" alt="Preview">` : `<span>No photo</span>`;
+    if ($('clearImageBtn')) $('clearImageBtn').disabled = !clean;
+  }
+
+  function readImageFileToPreview(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas'), max = 360, scale = Math.min(1, max / Math.max(img.width, img.height));
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        setImagePreview(canvas.toDataURL('image/jpeg', 0.80));
+      };
+      img.onerror = () => S.toast('Could not load selected image', true);
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
   }
 
   function resetForm() {
@@ -217,6 +237,8 @@
     $('unit').value = 'pcs';
     $('formTitle').textContent = 'Add New Product';
     $('qtyEditHint').classList.add('hidden');
+    if ($('imageFile')) $('imageFile').value = '';
+    if ($('cameraImageFile')) $('cameraImageFile').value = '';
     setImagePreview('');
   }
 
@@ -236,7 +258,6 @@
       .forEach(k => { if ($(k)) $(k).value = x[k] ?? ''; });
     $('trackWarranty').checked = Boolean(x.trackWarranty);
     if (asDuplicate) { $('itemId').value = ''; $('name').value = x.name + ' (Copy)'; $('sku').value = S.genSKU(x.name); $('barcode').value = ''; }
-    $('imageUrl').value = (x.image && !x.image.startsWith('data:')) ? x.image : '';
     setImagePreview(x.image || '');
     $('formTitle').textContent = asDuplicate ? 'Duplicate Product' : 'Edit Product';
     $('qtyEditHint').classList.toggle('hidden', asDuplicate);
@@ -538,25 +559,34 @@
     // Product form
     $('cancelEdit').onclick = () => { resetForm(); navigate('inventory'); };
     $('scanForFormBtn').onclick = () => { Scan.setScanMode('form'); navigate('scanner'); Scan.startCam(); };
-    $('imageUrl').oninput = e => setImagePreview(C.sanitizeImageUrl(e.target.value));
-    $('clearImageBtn').onclick = () => { $('imageUrl').value = ''; $('imageFile').value = ''; setImagePreview(''); };
-    $('imageFile').onchange = e => {
-      const f = e.target.files?.[0];
-      if (!f) return;
-      const reader = new FileReader();
-      reader.onload = ev => {
-        const img = new Image();
-        img.onload = () => {
-          const canvas = document.createElement('canvas'), max = 240, scale = Math.min(1, max / Math.max(img.width, img.height));
-          canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
-          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-          $('imageUrl').value = '';
-          setImagePreview(canvas.toDataURL('image/jpeg', 0.78));
-        };
-        img.src = ev.target.result;
-      };
-      reader.readAsDataURL(f);
+    window.onAndroidPhotoCaptured = res => {
+      if (res && res.ok && res.dataUrl) {
+        const safe = C.sanitizeImageUrl(res.dataUrl);
+        if (safe) {
+          setImagePreview(safe);
+          S.toast('Product photo added');
+        } else {
+          S.toast('Captured photo format unsupported', true);
+        }
+      } else if (res && !res.cancelled && res.error) {
+        S.toast(res.error, true);
+      }
     };
+    $('takePhotoBtn').onclick = () => {
+      if (window.JoyAndroid && typeof window.JoyAndroid.captureProductPhoto === 'function') {
+        window.JoyAndroid.captureProductPhoto();
+      } else {
+        $('cameraImageFile').click();
+      }
+    };
+    $('imagePreviewBox').onclick = () => $('takePhotoBtn').click();
+    $('clearImageBtn').onclick = () => {
+      $('imageFile').value = '';
+      $('cameraImageFile').value = '';
+      setImagePreview('');
+    };
+    $('cameraImageFile').onchange = e => { readImageFileToPreview(e.target.files?.[0]); e.target.value = ''; };
+    $('imageFile').onchange = e => { readImageFileToPreview(e.target.files?.[0]); e.target.value = ''; };
 
     $('itemForm').onsubmit = e => {
       e.preventDefault();
@@ -604,7 +634,7 @@
         warrantyMonths: $('trackWarranty').checked ? Math.max(1, S.num($('warrantyMonths').value, 12)) : 0,
         purchaseDate: $('purchaseDate').value || S.todayISO(),
         status: $('status').value || 'active',
-        image: currentImageData || C.sanitizeImageUrl($('imageUrl').value),
+        image: currentImageData,
         updatedAt: new Date().toISOString()
       });
 

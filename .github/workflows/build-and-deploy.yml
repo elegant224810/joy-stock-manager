@@ -21,7 +21,7 @@ jobs:
       - name: Prepare Pages site
         run: |
           mkdir -p _site/js
-          cp index.html styles.css app.js sw.js manifest.webmanifest icon.svg _site/
+          cp index.html styles.css app.js sw.js manifest.webmanifest icon.svg logo.png _site/
           cp js/*.js _site/js/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
@@ -44,7 +44,7 @@ jobs:
       - name: Copy web assets into Android app
         run: |
           mkdir -p android/app/src/main/assets/www/js
-          cp index.html styles.css app.js sw.js manifest.webmanifest icon.svg android/app/src/main/assets/www/
+          cp index.html styles.css app.js sw.js manifest.webmanifest icon.svg logo.png android/app/src/main/assets/www/
           cp js/*.js android/app/src/main/assets/www/js/
       - name: Build Debug APK
         working-directory: android

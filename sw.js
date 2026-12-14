@@ -1,4 +1,4 @@
-const CACHE_NAME = 'joy-stock-manager-v4';
+const CACHE_NAME = 'joy-stock-manager-v4.1';
 const ASSETS = [
   './',
   './index.html',
@@ -18,7 +18,7 @@ const ASSETS = [
   './js/analytics.js',
   './js/diagnostics.js',
   './manifest.webmanifest',
-  './icon.svg'
+  './logo.png'
 ];
 
 self.addEventListener('install', event => {

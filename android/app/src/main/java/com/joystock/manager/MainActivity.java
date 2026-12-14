@@ -11,6 +11,9 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,6 +22,7 @@ import android.print.PrintAttributes;
 import android.print.PrintManager;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -100,7 +104,100 @@ public class MainActivity extends AppCompatActivity {
     private ValueCallback<Uri[]> filePathCallback;
     private String pendingSaveContent;
     private String pendingSaveFilename;
+    private File pendingCameraFile;
+    private Uri pendingCameraUri;
+    private boolean pendingBridgeCamera = false;
+    private boolean pendingChooserCamera = false;
     private ServerSocket activeOAuthServer;
+
+    private final ActivityResultLauncher<String> cameraPermissionLauncher =
+        registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+            boolean fromBridge = pendingBridgeCamera;
+            boolean fromChooser = pendingChooserCamera;
+            pendingBridgeCamera = false;
+            pendingChooserCamera = false;
+            if (Boolean.TRUE.equals(granted)) {
+                if (fromBridge) launchBridgeCameraIntent();
+                else if (fromChooser) launchChooserCameraIntent();
+            } else {
+                if (fromBridge) {
+                    dispatchJsEvent("onAndroidPhotoCaptured", buildResultJson(false, null, "Camera permission denied"));
+                }
+                if (fromChooser && filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                    filePathCallback = null;
+                }
+            }
+        });
+
+    private final ActivityResultLauncher<Intent> productCameraLauncher =
+        registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+            File photoFile = pendingCameraFile;
+            pendingCameraFile = null;
+            pendingCameraUri = null;
+            if (result.getResultCode() == RESULT_OK) {
+                Intent data = result.getData();
+                new Thread(() -> {
+                    try {
+                        String dataUrl = encodeCapturedPhotoToDataUrl(photoFile, data);
+                        if (dataUrl == null || dataUrl.isEmpty()) {
+                            dispatchJsEvent("onAndroidPhotoCaptured", buildResultJson(false, null, "No photo captured"));
+                            return;
+                        }
+                        JSONObject obj = new JSONObject();
+                        obj.put("ok", true);
+                        obj.put("dataUrl", dataUrl);
+                        dispatchJsEvent("onAndroidPhotoCaptured", obj.toString());
+                    } catch (Exception e) {
+                        dispatchJsEvent("onAndroidPhotoCaptured", buildResultJson(false, null, e.getMessage()));
+                    } finally {
+                        deleteQuietly(photoFile);
+                    }
+                }).start();
+            } else {
+                deleteQuietly(photoFile);
+                dispatchJsEvent("onAndroidPhotoCaptured", "{\"ok\":false,\"cancelled\":true}");
+            }
+        });
+
+    private final ActivityResultLauncher<Intent> chooserCameraLauncher =
+        registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+            File photoFile = pendingCameraFile;
+            Uri photoUri = pendingCameraUri;
+            pendingCameraFile = null;
+            pendingCameraUri = null;
+            if (filePathCallback == null) {
+                deleteQuietly(photoFile);
+                return;
+            }
+            Uri[] results = null;
+            if (result.getResultCode() == RESULT_OK) {
+                if (photoFile != null && photoFile.exists() && photoFile.length() > 0 && photoUri != null) {
+                    results = new Uri[]{photoUri};
+                } else {
+                    Intent data = result.getData();
+                    if (data != null && data.getData() != null) {
+                        results = new Uri[]{data.getData()};
+                        deleteQuietly(photoFile);
+                    } else if (data != null && data.getExtras() != null && photoFile != null && photoUri != null) {
+                        Object extra = data.getExtras().get("data");
+                        if (extra instanceof Bitmap) {
+                            try (FileOutputStream fos = new FileOutputStream(photoFile)) {
+                                ((Bitmap) extra).compress(Bitmap.CompressFormat.JPEG, 85, fos);
+                                fos.flush();
+                                results = new Uri[]{photoUri};
+                            } catch (Exception ignored) {
+                                deleteQuietly(photoFile);
+                            }
+                        }
+                    }
+                }
+            } else {
+                deleteQuietly(photoFile);
+            }
+            filePathCallback.onReceiveValue(results);
+            filePathCallback = null;
+        });
 
     private final ActivityResultLauncher<Intent> fileChooserLauncher =
         registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -257,6 +354,18 @@ public class MainActivity extends AppCompatActivity {
                 }
                 if (filePathCallback != null) filePathCallback.onReceiveValue(null);
                 filePathCallback = callback;
+
+                if (params != null && params.isCaptureEnabled()) {
+                    if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
+                            == PackageManager.PERMISSION_GRANTED) {
+                        launchChooserCameraIntent();
+                    } else {
+                        pendingChooserCamera = true;
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA);
+                    }
+                    return true;
+                }
+
                 Intent intent = params.createIntent();
                 String[] acceptTypes = params.getAcceptTypes();
                 boolean wantsJsonOrCsv = false;
@@ -273,7 +382,15 @@ public class MainActivity extends AppCompatActivity {
                     intent.removeExtra(Intent.EXTRA_MIME_TYPES);
                 }
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
-                fileChooserLauncher.launch(intent);
+                try {
+                    fileChooserLauncher.launch(intent);
+                } catch (Exception e) {
+                    if (filePathCallback != null) {
+                        filePathCallback.onReceiveValue(null);
+                        filePathCallback = null;
+                    }
+                    return false;
+                }
                 return true;
             }
         });
@@ -329,6 +446,129 @@ public class MainActivity extends AppCompatActivity {
 
     private boolean isCallerTrusted() {
         return trustedOriginActive;
+    }
+
+    private void deleteQuietly(File file) {
+        if (file != null && file.exists()) {
+            try { file.delete(); } catch (Exception ignored) {}
+        }
+    }
+
+    private Intent createCameraCaptureIntent() throws Exception {
+        File camDir = new File(getCacheDir(), "camera");
+        if (!camDir.exists()) camDir.mkdirs();
+        File[] old = camDir.listFiles();
+        if (old != null) {
+            long cutoff = System.currentTimeMillis() - 3600_000L;
+            for (File f : old) {
+                if (f.lastModified() < cutoff) deleteQuietly(f);
+            }
+        }
+        File photoFile = new File(camDir, "product_" + System.currentTimeMillis() + ".jpg");
+        Uri photoUri = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fileprovider", photoFile);
+        pendingCameraFile = photoFile;
+        pendingCameraUri = photoUri;
+
+        Intent camIntent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        camIntent.putExtra(MediaStore.EXTRA_OUTPUT, photoUri);
+        camIntent.setClipData(ClipData.newRawUri("", photoUri));
+        camIntent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return camIntent;
+    }
+
+    private void launchBridgeCameraIntent() {
+        try {
+            Intent camIntent = createCameraCaptureIntent();
+            productCameraLauncher.launch(camIntent);
+        } catch (Exception e) {
+            deleteQuietly(pendingCameraFile);
+            pendingCameraFile = null;
+            pendingCameraUri = null;
+            dispatchJsEvent("onAndroidPhotoCaptured", buildResultJson(false, null, "Camera unavailable: " + e.getMessage()));
+        }
+    }
+
+    private void launchChooserCameraIntent() {
+        try {
+            Intent camIntent = createCameraCaptureIntent();
+            chooserCameraLauncher.launch(camIntent);
+        } catch (Exception e) {
+            deleteQuietly(pendingCameraFile);
+            pendingCameraFile = null;
+            pendingCameraUri = null;
+            if (filePathCallback != null) {
+                filePathCallback.onReceiveValue(null);
+                filePathCallback = null;
+            }
+        }
+    }
+
+    private String encodeCapturedPhotoToDataUrl(File photoFile, Intent data) throws Exception {
+        final int maxDim = 360;
+        Bitmap bmp = null;
+        int rot = 0;
+        boolean flipX = false;
+
+        if (photoFile != null && photoFile.exists() && photoFile.length() > 0) {
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(photoFile.getAbsolutePath(), opts);
+            int sample = 1;
+            while ((opts.outWidth / (sample * 2)) >= maxDim && (opts.outHeight / (sample * 2)) >= maxDim) {
+                sample *= 2;
+            }
+            opts.inJustDecodeBounds = false;
+            opts.inSampleSize = sample;
+            bmp = BitmapFactory.decodeFile(photoFile.getAbsolutePath(), opts);
+
+            try {
+                ExifInterface exif = new ExifInterface(photoFile.getAbsolutePath());
+                int orient = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                if (orient == ExifInterface.ORIENTATION_ROTATE_90) rot = 90;
+                else if (orient == ExifInterface.ORIENTATION_ROTATE_180) rot = 180;
+                else if (orient == ExifInterface.ORIENTATION_ROTATE_270) rot = 270;
+                else if (orient == ExifInterface.ORIENTATION_TRANSPOSE) { rot = 90; flipX = true; }
+                else if (orient == ExifInterface.ORIENTATION_TRANSVERSE) { rot = 270; flipX = true; }
+                else if (orient == ExifInterface.ORIENTATION_FLIP_HORIZONTAL) flipX = true;
+                else if (orient == ExifInterface.ORIENTATION_FLIP_VERTICAL) { rot = 180; flipX = true; }
+            } catch (Exception ignored) {}
+        } else if (data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            try (InputStream is = getContentResolver().openInputStream(uri)) {
+                if (is != null) BitmapFactory.decodeStream(is, null, opts);
+            }
+            int sample = 1;
+            while ((opts.outWidth / (sample * 2)) >= maxDim && (opts.outHeight / (sample * 2)) >= maxDim) {
+                sample *= 2;
+            }
+            opts.inJustDecodeBounds = false;
+            opts.inSampleSize = sample;
+            try (InputStream is = getContentResolver().openInputStream(uri)) {
+                if (is != null) bmp = BitmapFactory.decodeStream(is, null, opts);
+            }
+        } else if (data != null && data.getExtras() != null) {
+            Object extra = data.getExtras().get("data");
+            if (extra instanceof Bitmap) bmp = (Bitmap) extra;
+        }
+
+        if (bmp == null) return "";
+        float scale = Math.min(1.0f, (float) maxDim / Math.max(bmp.getWidth(), bmp.getHeight()));
+        if (scale < 1.0f || rot != 0 || flipX) {
+            Matrix m = new Matrix();
+            if (flipX) m.postScale(-1f, 1f);
+            if (rot != 0) m.postRotate(rot);
+            if (scale < 1.0f) m.postScale(scale, scale);
+            Bitmap processed = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
+            if (processed != bmp) bmp.recycle();
+            bmp = processed;
+        }
+
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        bmp.compress(Bitmap.CompressFormat.JPEG, 82, bos);
+        bmp.recycle();
+        return "data:image/jpeg;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
     }
 
     private void closeActiveOAuthServer() {
@@ -545,6 +785,20 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public String getAppVersion() {
             return isCallerTrusted() ? "4.0" : "";
+        }
+
+        @JavascriptInterface
+        public void captureProductPhoto() {
+            if (!isCallerTrusted()) return;
+            runOnUiThread(() -> {
+                if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
+                        == PackageManager.PERMISSION_GRANTED) {
+                    launchBridgeCameraIntent();
+                } else {
+                    pendingBridgeCamera = true;
+                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA);
+                }
+            });
         }
 
         @JavascriptInterface

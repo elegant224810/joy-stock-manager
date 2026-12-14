@@ -8,7 +8,7 @@
   <meta name="description" content="JOY STOCK MANAGER V4 Royal Gold Edition — Secure IndexedDB, AES-256-GCM encrypted backups, GST/Non-GST POS, CRM, Accounting, AI Assistant & Diagnostics.">
   <title>JOY STOCK MANAGER V4</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icon.svg">
+  <link rel="icon" type="image/png" href="logo.png">
   <link rel="stylesheet" href="styles.css">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
@@ -33,7 +33,7 @@
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+        <img src="logo.png" alt="JOY STOCK logo">
       </div>
       <div>
         <small>Royal Gold V4</small>
@@ -846,10 +846,19 @@
         <form id="itemForm" class="stack-form">
           <input type="hidden" id="itemId">
           <div class="img-upload-row">
-            <div id="imagePreviewBox" class="img-preview"><span>No image</span></div>
+            <div id="imagePreviewBox" class="img-preview" title="Tap to take product photo"><span>No photo</span></div>
             <div class="img-upload-controls">
-              <label>Product Image URL<input id="imageUrl" placeholder="https://..."></label>
-              <div class="actions" style="margin-top:6px"><label class="file-btn secondary btn-sm">Upload Photo<input id="imageFile" type="file" accept="image/*" hidden></label><button type="button" id="clearImageBtn" class="secondary btn-sm">Remove</button></div>
+              <span class="img-field-label">Product Photo</span>
+              <p class="hint" style="margin:2px 0 8px">Take a photo with camera or upload from gallery.</p>
+              <div class="actions" style="margin-top:0">
+                <button type="button" id="takePhotoBtn" class="primary btn-sm">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                  <span>Take Photo</span>
+                </button>
+                <input id="cameraImageFile" type="file" accept="image/*" capture="environment" hidden>
+                <label class="file-btn secondary btn-sm">Upload Photo<input id="imageFile" type="file" accept="image/*" hidden></label>
+                <button type="button" id="clearImageBtn" class="secondary btn-sm" disabled>Remove</button>
+              </div>
             </div>
           </div>
           <div class="two"><label>Product Name *<input id="name" required maxlength="120"></label><label>SKU<input id="sku" maxlength="48"></label></div>
