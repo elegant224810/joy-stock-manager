@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JOY STOCK MANAGER V4 — Accounting, Cashbook, Reconciliation, Notes & FY Close
+   JOY STOCK MANAGER V5 — Accounting, GST/ITC, Cash/UPI/Card/Bank Recon & Notes
    ========================================================================== */
 (function (global) {
   'use strict';
@@ -22,35 +22,41 @@
     'Other'
   ];
 
-  /* ---------- PERIOD FINANCIALS & CASH FLOW ---------- */
+  /* ---------- PERIOD FINANCIALS, GST/ITC & CASH FLOW ---------- */
   function computePeriodFinancials(fromDate, toDate) {
     const inRange = d => (!fromDate || d >= fromDate) && (!toDate || d <= toDate);
 
-    let grossSalesBilled = 0, gstCollected = 0, netSalesExclGst = 0, totalCogs = 0, salesCount = 0;
-    let cashSales = 0, upiSales = 0, bankSales = 0, creditSalesAdded = 0;
+    let grossSalesBilled = 0, gstCollected = 0, cgstCollected = 0, sgstCollected = 0, igstCollected = 0;
+    let netSalesExclGst = 0, totalCogs = 0, salesCount = 0;
+    let cashSales = 0, upiSales = 0, cardSales = 0, bankSales = 0, creditSalesAdded = 0;
 
     S.state.sales.forEach(sale => {
       if (sale.status === 'cancelled' || !inRange(sale.date)) return;
       salesCount++;
       grossSalesBilled += S.num(sale.grandTotal, 0);
       gstCollected += S.num(sale.gstTotal, 0);
+      cgstCollected += S.num(sale.cgstTotal, 0);
+      sgstCollected += S.num(sale.sgstTotal, 0);
+      igstCollected += S.num(sale.igstTotal, 0);
       netSalesExclGst += S.num(sale.taxableTotal, sale.grandTotal);
       totalCogs += S.num(sale.totalCost, 0);
 
       if (sale.splitPayments) {
         cashSales += S.num(sale.splitPayments.cash, 0);
         upiSales += S.num(sale.splitPayments.upi, 0);
+        cardSales += S.num(sale.splitPayments.card, 0);
         bankSales += S.num(sale.splitPayments.bank, 0);
       } else {
         const paid = S.num(sale.paidAmount, 0);
         if (sale.paymentMode === 'cash' || sale.paymentMode === 'partial') cashSales += paid;
         else if (sale.paymentMode === 'upi') upiSales += paid;
-        else if (sale.paymentMode === 'card' || sale.paymentMode === 'bank') bankSales += paid;
+        else if (sale.paymentMode === 'card') cardSales += paid;
+        else if (sale.paymentMode === 'bank') bankSales += paid;
       }
       creditSalesAdded += S.num(sale.balanceDue, 0);
     });
 
-    let returnsTotal = 0, returnsGst = 0, returnsCogs = 0, cashRefunds = 0;
+    let returnsTotal = 0, returnsGst = 0, returnsCogs = 0, cashRefunds = 0, upiRefunds = 0, cardRefunds = 0, bankRefunds = 0;
     S.state.salesReturns.forEach(ret => {
       if (!inRange(ret.date)) return;
       returnsTotal += S.num(ret.totalRefund, 0);
@@ -60,23 +66,45 @@
         returnsCogs += S.num(ri.buyPrice, orig?.buyPrice || 0) * S.num(ri.qty, 0);
       });
       if (ret.refundMode === 'cash') cashRefunds += S.num(ret.totalRefund, 0);
+      else if (ret.refundMode === 'upi') upiRefunds += S.num(ret.totalRefund, 0);
+      else if (ret.refundMode === 'card') cardRefunds += S.num(ret.totalRefund, 0);
+      else if (ret.refundMode === 'bank') bankRefunds += S.num(ret.totalRefund, 0);
+    });
+
+    // Purchase GST & Input Tax Credit (ITC)
+    let purchaseCount = 0, purchaseSubtotal = 0, purchaseGstTotal = 0, itcEligibleTotal = 0, purchaseTotalSpent = 0;
+    S.state.purchases.forEach(p => {
+      if (!inRange(p.date)) return;
+      purchaseCount++;
+      purchaseSubtotal += S.num(p.taxableTotal, S.num(p.subtotal, 0));
+      purchaseGstTotal += S.num(p.gstTotal, 0);
+      itcEligibleTotal += S.num(p.itcEligibleAmount, 0);
+      purchaseTotalSpent += S.num(p.total, 0);
     });
 
     // Credit & Debit notes impact
-    let creditNotesTotal = 0, debitNotesTotal = 0;
+    let creditNotesTotal = 0, debitNotesTotal = 0, creditNotesGst = 0, debitNotesGst = 0;
     S.state.notes.forEach(n => {
       if (!inRange(n.date)) return;
-      if (n.noteType === 'credit_note') creditNotesTotal += S.num(n.amount, 0);
-      if (n.noteType === 'debit_note') debitNotesTotal += S.num(n.amount, 0);
+      if (n.noteType === 'credit_note') {
+        creditNotesTotal += S.num(n.amount, 0);
+        creditNotesGst += S.num(n.gstAmount, 0);
+      }
+      if (n.noteType === 'debit_note') {
+        debitNotesTotal += S.num(n.amount, 0);
+        debitNotesGst += S.num(n.gstAmount, 0);
+      }
     });
 
     const netBilledAfterReturns = S.round2(grossSalesBilled - returnsTotal - creditNotesTotal);
-    const netGst = S.round2(gstCollected - returnsGst);
-    const netRevenueExclGst = S.round2(netSalesExclGst - (returnsTotal - returnsGst));
+    const netOutputGst = S.round2(Math.max(0, gstCollected - returnsGst - creditNotesGst));
+    const netItc = S.round2(Math.max(0, itcEligibleTotal - debitNotesGst));
+    const netGstPayable = S.round2(Math.max(0, netOutputGst - netItc));
+    const netRevenueExclGst = S.round2(netSalesExclGst - (returnsTotal - returnsGst) - (creditNotesTotal - creditNotesGst));
     const netCogs = S.round2(Math.max(0, totalCogs - returnsCogs));
     const grossProfit = S.round2(netRevenueExclGst - netCogs);
 
-    let expenses = 0, cashInManual = 0, cashOutManual = 0, cashExpenses = 0, upiIn = 0, bankIn = 0;
+    let expenses = 0, cashInManual = 0, cashOutManual = 0, cashExpenses = 0, upiIn = 0, cardIn = 0, bankIn = 0;
     const expenseByCategory = {};
 
     S.state.cashbook.forEach(e => {
@@ -90,9 +118,10 @@
       } else if (e.type === 'cash_in') {
         if ((e.mode || 'Cash') === 'Cash') cashInManual += amt;
         else if (e.mode === 'UPI') upiIn += amt;
+        else if (e.mode === 'Card') cardIn += amt;
         else bankIn += amt;
       } else if (e.type === 'cash_out') {
-        cashOutManual += amt;
+        if ((e.mode || 'Cash') === 'Cash') cashOutManual += amt;
       }
     });
 
@@ -100,6 +129,10 @@
     const totalCashIn = S.round2(cashSales + cashInManual);
     const totalCashOut = S.round2(cashExpenses + cashOutManual + cashRefunds);
     const netCashFlow = S.round2(totalCashIn - totalCashOut);
+    const upiTotal = S.round2(Math.max(0, upiSales + upiIn - upiRefunds));
+    const cardTotal = S.round2(Math.max(0, cardSales + cardIn - cardRefunds));
+    const bankTotal = S.round2(Math.max(0, bankSales + bankIn - bankRefunds));
+    const totalMoneyReceived = S.round2(totalCashIn + upiTotal + cardTotal + bankTotal);
 
     return {
       salesCount,
@@ -108,7 +141,16 @@
       creditNotesTotal: S.round2(creditNotesTotal),
       debitNotesTotal: S.round2(debitNotesTotal),
       netBilledAfterReturns,
-      gstCollected: netGst,
+      gstCollected: netOutputGst,
+      cgstCollected: S.round2(cgstCollected),
+      sgstCollected: S.round2(sgstCollected),
+      igstCollected: S.round2(igstCollected),
+      purchaseCount,
+      purchaseSubtotal: S.round2(purchaseSubtotal),
+      purchaseGstTotal: S.round2(purchaseGstTotal),
+      itcEligibleTotal: netItc,
+      netGstPayable,
+      purchaseTotalSpent: S.round2(purchaseTotalSpent),
       netRevenueExclGst,
       netCogs,
       grossProfit,
@@ -116,8 +158,10 @@
       expenseByCategory,
       actualNetProfit,
       cashSales: S.round2(cashSales),
-      upiTotal: S.round2(upiSales + upiIn),
-      bankTotal: S.round2(bankSales + bankIn),
+      upiTotal,
+      cardTotal,
+      bankTotal,
+      totalMoneyReceived,
       creditSalesAdded: S.round2(creditSalesAdded),
       totalCashIn,
       totalCashOut,
@@ -126,23 +170,45 @@
   }
 
   /* ---------- CREDIT / DEBIT NOTES & FINANCIAL YEAR CLOSING ---------- */
-  function issueAccountingNote({ noteType, partyName, refInvoice, amount, gstAmount = 0, reason, date = S.todayISO() }) {
+  function issueAccountingNote({ noteType, partyName, refInvoice, amount, gstAmount = 0, reason, date = S.todayISO(), adjustPartyLedger = false }) {
     if (S.isDateInClosedFY(date)) return { ok: false, error: 'Selected date falls in a closed financial year.' };
     const prefix = noteType === 'credit_note' ? 'CN-' : noteType === 'debit_note' ? 'DN-' : 'QT-';
     const refNo = `${prefix}${String(S.state.notes.length + 1).padStart(4, '0')}`;
+    const amt = S.round2(S.num(amount, 0));
+    const cleanParty = C.sanitizeText(partyName || 'Party', 80);
     const note = {
       id: S.uid(),
       noteType,
       refNo,
       date,
-      partyName: C.sanitizeText(partyName || 'Party', 80),
+      partyName: cleanParty,
       refInvoice: C.sanitizeText(refInvoice || '', 40),
-      amount: S.round2(S.num(amount, 0)),
+      amount: amt,
       gstAmount: S.round2(S.num(gstAmount, 0)),
       reason: C.sanitizeText(reason || '', 200),
       createdAt: new Date().toISOString()
     };
     S.state.notes.unshift(note);
+
+    if (adjustPartyLedger && amt > 0) {
+      if (noteType === 'credit_note' && global.JoyCrm) {
+        global.JoyCrm.postCreditEntry({
+          customerName: cleanParty,
+          type: 'return_credit',
+          amount: amt,
+          mode: 'Credit Note',
+          refNo,
+          date,
+          note: note.reason || `Credit Note ${refNo}`
+        });
+      } else if (noteType === 'debit_note') {
+        const sup = S.state.suppliers.find(s => s.name.toLowerCase() === cleanParty.toLowerCase());
+        if (sup) {
+          sup.outstanding = S.round2(Math.max(0, S.num(sup.outstanding, 0) - amt));
+        }
+      }
+    }
+
     S.logAudit({ category: 'accounting', action: `${noteType.toUpperCase()}_ISSUED`, detail: `${refNo} (${S.cash(note.amount)})`, targetId: note.id });
     S.persistAll(true);
     return { ok: true, note };
@@ -190,9 +256,23 @@
     setT('cbCashBreakdown', `Cash ${S.cash(fin.totalCashIn)} in / ${S.cash(fin.totalCashOut)} out`);
 
     // Drawer reconciliation readout
-    setT('reconExpectedCash', S.cash(fin.netCashFlow));
+    const openingFloat = S.num(document.getElementById('reconOpeningCash')?.value, 0);
+    setT('reconExpectedCash', S.cash(openingFloat + fin.netCashFlow));
     setT('reconExpectedUpi', S.cash(fin.upiTotal));
+    setT('reconExpectedCard', S.cash(fin.cardTotal));
     setT('reconExpectedBank', S.cash(fin.bankTotal));
+
+    const reconHist = document.getElementById('reconciliationHistoryList');
+    if (reconHist) {
+      reconHist.innerHTML = S.state.reconciliations.length
+        ? S.state.reconciliations.slice(0, 8).map(r => `
+            <div class="tx-item" style="cursor:default">
+              <div><b>${S.esc(r.date)} · Expected ${S.cash(r.expected)} · Counted ${S.cash(r.counted)}</b><div class="hint">UPI ${S.cash(r.upi)} · Card ${S.cash(r.card)} · Bank ${S.cash(r.bank)}</div></div>
+              <span class="badge ${r.diff === 0 ? 'ok' : 'low'}">${r.diff === 0 ? 'Exact' : (r.diff > 0 ? '+' : '') + S.cash(r.diff)}</span>
+            </div>
+          `).join('')
+        : '<p class="hint">No drawer reconciliations saved yet.</p>';
+    }
 
     const netCard = document.getElementById('cbNetProfitCard');
     if (netCard) {
@@ -249,12 +329,12 @@
 
     const notesEl = document.getElementById('accountingNotesList');
     if (notesEl) {
-      notesEl.innerHTML = S.state.notes.length
-        ? S.state.notes.slice(0, 15).map(n => `
+      notesEl.innerHTML = S.state.notes.filter(n => n.noteType === 'credit_note' || n.noteType === 'debit_note').length
+        ? S.state.notes.filter(n => n.noteType === 'credit_note' || n.noteType === 'debit_note').slice(0, 15).map(n => `
             <div class="tx-item" style="cursor:default">
               <div>
                 <b>${S.esc(n.refNo)} · ${S.esc(n.partyName)}</b>
-                <div class="hint">${n.date} · ${S.esc(n.noteType.replace('_', ' ').toUpperCase())} ${n.refInvoice ? '· Ref ' + S.esc(n.refInvoice) : ''}</div>
+                <div class="hint">${n.date} · ${S.esc(n.noteType.replace('_', ' ').toUpperCase())} ${n.gstAmount ? `· GST ${S.cash(n.gstAmount)}` : ''}${n.refInvoice ? ' · Ref ' + S.esc(n.refInvoice) : ''}</div>
               </div>
               <b class="gold">${S.cash(n.amount)}</b>
             </div>
@@ -296,20 +376,29 @@
       S.toast('Cashbook entry saved');
     });
 
-    ['cashbookDateFilter', 'cbTypeFilter', 'cbShowAllDates'].forEach(id => {
+    ['cashbookDateFilter', 'cbTypeFilter', 'cbShowAllDates', 'reconOpeningCash'].forEach(id => {
       const el = document.getElementById(id);
-      if (el) el.onchange = renderCashbook;
+      if (el) el[id === 'reconOpeningCash' ? 'oninput' : 'onchange'] = renderCashbook;
     });
 
     document.getElementById('reconVerifyBtn')?.addEventListener('click', () => {
       const d = document.getElementById('cashbookDateFilter').value || S.todayISO();
       const fin = computePeriodFinancials(d, d);
+      const opening = S.num(document.getElementById('reconOpeningCash')?.value, 0);
+      const expected = S.round2(opening + fin.netCashFlow);
       const counted = S.num(document.getElementById('reconCountedCash').value, 0);
-      const diff = S.round2(counted - fin.netCashFlow);
+      const diff = S.round2(counted - expected);
       const msg = diff === 0 ? 'Cash drawer matches exactly (₹0 variance)!' : `Cash variance: ${diff > 0 ? '+' : ''}${S.cash(diff)}`;
       document.getElementById('reconResult').textContent = msg;
+      S.state.reconciliations.unshift({
+        id: S.uid(), date: d, createdAt: new Date().toISOString(),
+        opening, expected, counted, diff,
+        upi: fin.upiTotal, card: fin.cardTotal, bank: fin.bankTotal
+      });
+      if (S.state.reconciliations.length > 90) S.state.reconciliations.length = 90;
       S.logAudit({ category: 'accounting', action: 'DRAWER_RECONCILED', detail: `${d}: ${msg}` });
-      S.persistAll(false, ['auditLogs']);
+      S.persistAll(true);
+      S.toast(diff === 0 ? 'Drawer balanced!' : 'Reconciliation saved with variance');
     });
 
     document.getElementById('issueNoteForm')?.addEventListener('submit', e => {
@@ -319,8 +408,10 @@
         partyName: document.getElementById('noteParty').value,
         refInvoice: document.getElementById('noteRefInvoice').value,
         amount: S.num(document.getElementById('noteAmount').value, 0),
+        gstAmount: S.num(document.getElementById('noteGstAmount')?.value, 0),
         reason: document.getElementById('noteReason').value,
-        date: document.getElementById('noteDate').value || S.todayISO()
+        date: document.getElementById('noteDate').value || S.todayISO(),
+        adjustPartyLedger: Boolean(document.getElementById('noteAdjustLedger')?.checked)
       });
       if (!res.ok) return S.toast(res.error, true);
       e.target.reset();

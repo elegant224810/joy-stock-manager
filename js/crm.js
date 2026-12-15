@@ -131,6 +131,23 @@
   }
 
   /* ---------- 2. SUPPLIER CRM, PURCHASE ORDERS (PO) & GRN ---------- */
+  function adjustSupplierPayable(supplierName, delta, supplierId = '') {
+    const d = S.round2(S.num(delta, 0));
+    if (!d) return;
+    let sup = supplierId ? S.state.suppliers.find(s => s.id === supplierId) : null;
+    if (!sup && supplierName) {
+      sup = S.state.suppliers.find(s => s.name.trim().toLowerCase() === String(supplierName).trim().toLowerCase());
+    }
+    if (!sup && supplierName) {
+      sup = { id: S.uid(), name: C.sanitizeText(supplierName, 80), business: '', contact: '', phone: '', email: '', gstin: '', outstanding: 0, address: '', notes: '', paymentHistory: [] };
+      S.state.suppliers.unshift(sup);
+    }
+    if (sup) {
+      sup.outstanding = S.round2(Math.max(0, S.num(sup.outstanding, 0) + d));
+    }
+    return sup;
+  }
+
   function createPurchaseOrder({ supplierName, expectedDate, items, notes }) {
     const poNo = `PO-${String(S.state.purchaseOrders.length + 1).padStart(4, '0')}`;
     const total = S.round2((items || []).reduce((s, l) => s + S.num(l.qty, 0) * S.num(l.unitCost, 0), 0));
@@ -157,32 +174,45 @@
     const grnNo = `GRN-${String(S.state.purchases.length + 1).padStart(4, '0')}`;
     const today = S.todayISO();
     const lines = [];
-    let subtotal = 0;
+    let subtotal = 0, gstTotal = 0, itcTotal = 0;
 
     for (const l of (po.items || [])) {
       const item = S.state.items.find(x => x.id === l.itemId);
       if (!item || l.qty <= 0) continue;
       const before = S.num(item.quantity, 0);
       const prevBuy = S.num(item.buyPrice, 0);
-      item.quantity = before + S.num(l.qty, 0);
+      const qty = S.round3(S.num(l.qty, 0));
+      const unitCost = S.round2(S.num(l.unitCost, prevBuy));
+      const gstRate = S.num(l.gstRate, item.purchaseGstRate ?? item.gstRate ?? 18);
+      item.quantity = S.round3(before + qty);
       item.locations = item.locations || { 'Main Store': before };
-      item.locations['Main Store'] = S.num(item.locations['Main Store'], before) + S.num(l.qty, 0);
-      if (prevBuy !== S.num(l.unitCost, prevBuy)) {
-        S.recordPriceChange({ item, supplier: po.supplier, source: `GRN ${grnNo}`, prevBuy, newBuy: S.num(l.unitCost), prevSell: item.sellPrice, newSell: item.sellPrice });
-        item.buyPrice = S.num(l.unitCost);
+      item.locations['Main Store'] = S.round3(S.num(item.locations['Main Store'], before) + qty);
+      if (prevBuy !== unitCost) {
+        S.recordPriceChange({ item, supplier: po.supplier, source: `GRN ${grnNo}`, prevBuy, newBuy: unitCost, prevSell: item.sellPrice, newSell: item.sellPrice });
+        item.buyPrice = unitCost;
       }
-      S.recordStockMovement({ item, type: 'purchase', delta: S.num(l.qty), before, after: item.quantity, reason: `GRN ${grnNo} (from ${po.poNo})` });
-      const lineTotal = S.round2(S.num(l.qty) * S.num(l.unitCost));
-      subtotal += lineTotal;
-      lines.push({ itemId: item.id, name: item.name, qty: S.num(l.qty), unitCost: S.num(l.unitCost), prevBuyPrice: prevBuy, lineTotal });
+      S.recordStockMovement({ item, type: 'purchase', delta: qty, before, after: item.quantity, reason: `GRN ${grnNo} (from ${po.poNo})` });
+      const taxable = S.round2(qty * unitCost);
+      const lineGst = S.round2((taxable * gstRate) / 100);
+      const lineTotal = S.round2(taxable + lineGst);
+      subtotal = S.round2(subtotal + taxable);
+      gstTotal = S.round2(gstTotal + lineGst);
+      if (item.itcEligible !== false) itcTotal = S.round2(itcTotal + lineGst);
+      lines.push({ itemId: item.id, name: item.name, hsn: item.hsn || '', qty, unitCost, prevBuyPrice: prevBuy, gstRate, taxableAmount: taxable, gstAmount: lineGst, itcEligible: item.itcEligible !== false, lineTotal });
     }
 
+    const cgstTotal = S.round2(gstTotal / 2);
+    const sgstTotal = S.round2(gstTotal - cgstTotal);
+    const grandTotal = S.round2(subtotal + gstTotal);
     const purchase = {
       id: S.uid(), invoiceNo: grnNo, poRef: po.poNo, supplier: po.supplier, date: today,
       createdAt: new Date().toISOString(), paymentStatus: 'unpaid', paidAmount: 0,
-      expenses: 0, items: lines, subtotal: S.round2(subtotal), total: S.round2(subtotal), notes: `Received against ${po.poNo}`
+      supplyType: 'intra', expenses: 0, items: lines, subtotal, taxableTotal: subtotal,
+      cgstTotal, sgstTotal, igstTotal: 0, gstTotal, itcEligibleAmount: itcTotal,
+      total: grandTotal, notes: `Received against ${po.poNo}`
     };
     S.state.purchases.unshift(purchase);
+    adjustSupplierPayable(po.supplier, grandTotal);
     po.status = 'received';
     po.grnNo = grnNo;
     S.logAudit({ category: 'crm', action: 'GRN_RECEIVED', detail: `${grnNo} converted from ${po.poNo}`, targetId: purchase.id });
@@ -469,7 +499,13 @@
       }
     });
     const q = (document.getElementById('supplierSearch')?.value || '').trim().toLowerCase();
-    const list = [...map.values()].filter(s => !q || [s.name, s.business, s.contact, s.phone].join(' ').toLowerCase().includes(q));
+    const list = [...map.values()].filter(s => !q || [s.name, s.business, s.contact, s.phone, s.gstin].join(' ').toLowerCase().includes(q));
+
+    const totalPayable = [...map.values()].reduce((sum, s) => sum + Math.max(0, S.num(s.outstanding, 0)), 0);
+    const totalPurchaseSpend = S.state.purchases.reduce((sum, p) => sum + S.num(p.total, 0), 0);
+    if (document.getElementById('supTotalCount')) document.getElementById('supTotalCount').textContent = String(map.size);
+    if (document.getElementById('supTotalPayable')) document.getElementById('supTotalPayable').textContent = S.cash(totalPayable);
+    if (document.getElementById('supTotalSpend')) document.getElementById('supTotalSpend').textContent = S.cash(totalPurchaseSpend);
 
     const el = document.getElementById('supplierList');
     if (el) {
@@ -490,9 +526,9 @@
                 <div class="entity-stats">
                   <div class="stat-mini"><small>Products</small><b>${prods}</b></div>
                   <div class="stat-mini"><small>Total Spend</small><b>${S.cash(spend)}</b></div>
-                  <div class="stat-mini"><small>Payable</small><b>${S.cash(s.outstanding || 0)}</b></div>
+                  <div class="stat-mini"><small>Payable</small><b style="${S.num(s.outstanding, 0) > 0 ? 'color:var(--red)' : ''}">${S.cash(s.outstanding || 0)}</b></div>
                 </div>
-                ${s.phone ? `<div class="hint">Phone: ${S.esc(s.phone)}</div>` : ''}
+                ${s.phone || s.gstin ? `<div class="hint">${s.phone ? 'Ph: ' + S.esc(s.phone) : ''}${s.gstin ? ' · GSTIN: ' + S.esc(s.gstin) : ''}</div>` : ''}
                 <div class="actions" style="margin-top:4px">
                   ${s.id && S.num(s.outstanding, 0) > 0 ? `<button type="button" class="primary btn-xs" data-sup-pay="${s.id}">Pay Supplier</button>` : ''}
                   <button type="button" class="secondary btn-xs" data-sup-view="${S.esc(s.name)}">Products</button>
@@ -508,9 +544,11 @@
       });
       el.querySelectorAll('[data-sup-edit]').forEach(b => b.onclick = () => openSupplierModal(b.dataset.supEdit));
       el.querySelectorAll('[data-sup-pay]').forEach(b => b.onclick = async () => {
-        const amtStr = await S.askPrompt('Supplier Payment (₹)', 'Enter amount paid');
+        const sup = S.state.suppliers.find(x => x.id === b.dataset.supPay);
+        const amtStr = await S.askPrompt('Supplier Payment (₹)', 'Enter amount paid', sup ? String(sup.outstanding || '') : '');
         if (!amtStr) return;
-        recordSupplierPayment(b.dataset.supPay, S.num(amtStr, 0), 'Bank', 'Supplier settlement');
+        const modeStr = await S.askPrompt('Payment Mode', 'Enter Cash, UPI, Card, or Bank', 'Bank');
+        recordSupplierPayment(b.dataset.supPay, S.num(amtStr, 0), modeStr || 'Bank', 'Supplier settlement');
         S.toast('Supplier payment recorded');
       });
     }
@@ -551,6 +589,7 @@
       document.getElementById('supContact').value = s.contact || '';
       document.getElementById('supPhone').value = s.phone || '';
       document.getElementById('supEmail').value = s.email || '';
+      if (document.getElementById('supGstin')) document.getElementById('supGstin').value = s.gstin || '';
       document.getElementById('supOutstanding').value = s.outstanding || 0;
       document.getElementById('supAddress').value = s.address || '';
       document.getElementById('supNotes').value = s.notes || '';
@@ -562,30 +601,124 @@
     if (typeof document === 'undefined') return;
     const cats = S.getAllCategories();
     const el = document.getElementById('categoryList');
-    if (!el) return;
-    el.innerHTML = cats.length
-      ? cats.map(c => {
-          const matched = S.state.items.filter(x => (x.category || '').trim() === c);
-          const units = matched.reduce((s, x) => s + S.num(x.quantity, 0), 0);
-          const val = matched.reduce((s, x) => s + S.num(x.sellPrice, 0) * S.num(x.quantity, 0), 0);
-          return `
-            <article class="entity-card">
-              <div class="card-head">
-                <h3>${S.esc(c)}</h3>
-                <button type="button" class="danger-soft btn-xs" data-del-cat="${S.esc(c)}">Remove</button>
+    const reportRows = [];
+    if (el) {
+      el.innerHTML = cats.length
+        ? cats.map(c => {
+            const meta = S.getCategoryMeta(c);
+            const matched = S.state.items.filter(x => (x.category || '').trim() === c);
+            const units = matched.reduce((s, x) => s + S.num(x.quantity, 0), 0);
+            const costVal = matched.reduce((s, x) => s + S.effectiveBuyCost(x) * S.num(x.quantity, 0), 0);
+            const retailVal = matched.reduce((s, x) => s + S.num(x.sellPrice, 0) * S.num(x.quantity, 0), 0);
+            const lowCnt = matched.filter(x => S.num(x.quantity, 0) > 0 && S.num(x.quantity, 0) <= S.minThreshold(x)).length;
+            const outCnt = matched.filter(x => S.num(x.quantity, 0) === 0).length;
+            reportRows.push({ name: c, gst: meta.defaultGstRate, hsn: meta.defaultHsn, products: matched.length, units: S.round3(units), costVal, retailVal, profit: retailVal - costVal, lowCnt, outCnt });
+            return `
+              <article class="entity-card">
+                <div class="card-head">
+                  <div>
+                    <h3>${S.esc(c)}</h3>
+                    <div class="hint">Default GST: ${meta.defaultGstRate}%${meta.defaultHsn ? ` · HSN ${S.esc(meta.defaultHsn)}` : ''}</div>
+                  </div>
+                  <div style="display:flex;gap:5px">
+                    <button type="button" class="secondary btn-xs" data-edit-cat="${S.esc(c)}">Edit</button>
+                    <button type="button" class="danger-soft btn-xs" data-del-cat="${S.esc(c)}">Remove</button>
+                  </div>
+                </div>
+                <div class="prod-badges">
+                  ${meta.subcategories.length ? meta.subcategories.map(sub => `<span class="badge">${S.esc(sub)} <button type="button" class="link-btn" data-del-sub="${S.esc(c)}|||${S.esc(sub)}" style="color:var(--red);padding:0 2px">✕</button></span>`).join('') : '<span class="hint">No subcategories</span>'}
+                </div>
+                <div class="entity-stats">
+                  <div class="stat-mini"><small>Products</small><b>${matched.length}</b></div>
+                  <div class="stat-mini"><small>Units</small><b>${S.round3(units)}</b></div>
+                  <div class="stat-mini"><small>Retail Val</small><b>${S.cash(retailVal)}</b></div>
+                </div>
+                <div class="actions" style="margin-top:4px">
+                  <button type="button" class="secondary btn-xs" data-add-sub="${S.esc(c)}">＋ Subcategory</button>
+                  <button type="button" class="primary btn-xs" data-open-cat="${S.esc(c)}">View Products</button>
+                </div>
+              </article>
+            `;
+          }).join('')
+        : '<div class="empty">No categories yet.</div>';
+
+      el.querySelectorAll('[data-open-cat]').forEach(b => b.onclick = () => { document.getElementById('categoryFilter').value = b.dataset.openCat; global.JoyApp?.navigate('inventory'); });
+      el.querySelectorAll('[data-add-sub]').forEach(b => b.onclick = async () => {
+        const cat = b.dataset.addSub;
+        const sub = await S.askPrompt(`Add Subcategory to ${cat}`, 'Enter subcategory name');
+        if (!sub) return;
+        S.state.settings.categoryMeta = S.state.settings.categoryMeta || {};
+        const cur = S.state.settings.categoryMeta[cat] || { subcategories: [], defaultGstRate: 18, defaultHsn: '' };
+        if (!cur.subcategories.includes(sub.trim())) cur.subcategories.push(sub.trim());
+        S.state.settings.categoryMeta[cat] = cur;
+        S.persistAll(true);
+        S.toast('Subcategory added');
+      });
+      el.querySelectorAll('[data-del-sub]').forEach(b => b.onclick = () => {
+        const [cat, sub] = b.dataset.delSub.split('|||');
+        if (S.state.settings.categoryMeta?.[cat]) {
+          S.state.settings.categoryMeta[cat].subcategories = (S.state.settings.categoryMeta[cat].subcategories || []).filter(s => s !== sub);
+          S.persistAll(true);
+        }
+      });
+      el.querySelectorAll('[data-edit-cat]').forEach(b => b.onclick = async () => {
+        const cat = b.dataset.editCat;
+        const meta = S.getCategoryMeta(cat);
+        const gstStr = await S.askPrompt(`${cat} — Default GST %`, 'Enter default GST % (0, 3, 5, 12, 18, 28)', String(meta.defaultGstRate));
+        if (gstStr === null) return;
+        const hsnStr = await S.askPrompt(`${cat} — Default HSN/SAC`, 'Optional default HSN/SAC code', meta.defaultHsn || '');
+        S.state.settings.categoryMeta = S.state.settings.categoryMeta || {};
+        S.state.settings.categoryMeta[cat] = {
+          subcategories: meta.subcategories,
+          defaultGstRate: Math.max(0, S.num(gstStr, 18)),
+          defaultHsn: C.sanitizeText(hsnStr || '', 16)
+        };
+        S.persistAll(true);
+        S.toast('Category defaults updated');
+      });
+      el.querySelectorAll('[data-del-cat]').forEach(b => b.onclick = () => {
+        const cat = b.dataset.delCat;
+        S.state.settings.customCategories = (S.state.settings.customCategories || []).filter(x => x !== cat);
+        if (S.state.settings.categoryMeta) delete S.state.settings.categoryMeta[cat];
+        S.state.items.forEach(x => { if (x.category === cat) x.category = ''; });
+        S.persistAll(true);
+      });
+    }
+
+    const repBody = document.getElementById('categoryStockReportBody');
+    if (repBody) {
+      repBody.innerHTML = reportRows.length
+        ? reportRows.map(r => `<tr><td><b>${S.esc(r.name)}</b></td><td class="num">${r.gst}%</td><td class="num">${r.products}</td><td class="num">${r.units}</td><td class="num">${S.cash(r.costVal)}</td><td class="num">${S.cash(r.retailVal)}</td><td class="num">${r.lowCnt}/${r.outCnt}</td></tr>`).join('')
+        : '<tr><td colspan="7" class="table-empty">No category stock data.</td></tr>';
+    }
+  }
+
+  function renderHsnDirectory() {
+    if (typeof document === 'undefined') return;
+    const q = (document.getElementById('hsnSearchInput')?.value || '').trim().toLowerCase();
+    const list = (S.state.hsnCodes || []).filter(h => !q || [h.code, h.type, h.description].join(' ').toLowerCase().includes(q));
+    const el = document.getElementById('hsnList');
+    if (el) {
+      el.innerHTML = list.length
+        ? list.map(h => `
+            <div class="tx-item" style="cursor:default">
+              <div>
+                <b>${S.esc(h.code)} <span class="badge gold">${S.esc(h.type || 'HSN')} · ${S.num(h.gstRate, 18)}% GST</span></b>
+                <div class="hint">${S.esc(h.description)}</div>
               </div>
-              <div class="hint">${matched.length} products · ${units} units · Retail ${S.cash(val)}</div>
-              <button type="button" class="primary btn-sm" data-open-cat="${S.esc(c)}">View Products</button>
-            </article>
-          `;
-        }).join('')
-      : '<div class="empty">No categories yet.</div>';
-    el.querySelectorAll('[data-open-cat]').forEach(b => b.onclick = () => { document.getElementById('categoryFilter').value = b.dataset.openCat; global.JoyApp?.navigate('inventory'); });
-    el.querySelectorAll('[data-del-cat]').forEach(b => b.onclick = () => {
-      S.state.settings.customCategories = (S.state.settings.customCategories || []).filter(x => x !== b.dataset.delCat);
-      S.state.items.forEach(x => { if (x.category === b.dataset.delCat) x.category = ''; });
-      S.persistAll(true);
-    });
+              <button type="button" class="danger-soft btn-xs" data-del-hsn="${S.esc(h.code)}">✕</button>
+            </div>
+          `).join('')
+        : '<p class="hint">No HSN/SAC codes match.</p>';
+      el.querySelectorAll('[data-del-hsn]').forEach(b => b.onclick = () => {
+        S.state.hsnCodes = S.state.hsnCodes.filter(h => h.code !== b.dataset.delHsn);
+        S.persistAll(true);
+      });
+    }
+    const dl = document.getElementById('hsnDatalist');
+    if (dl) {
+      dl.innerHTML = (S.state.hsnCodes || []).map(h => `<option value="${S.esc(h.code)}">${S.esc(h.description)} (${h.gstRate}%)</option>`).join('');
+    }
   }
 
   function wireCrmEvents() {
@@ -720,10 +853,12 @@
         contact: C.sanitizeText(document.getElementById('supContact').value, 80),
         phone: C.sanitizeText(document.getElementById('supPhone').value, 24),
         email: C.sanitizeText(document.getElementById('supEmail').value, 80),
+        gstin: C.sanitizeText(document.getElementById('supGstin')?.value || '', 15).toUpperCase(),
         outstanding: S.num(document.getElementById('supOutstanding').value, 0),
         address: C.sanitizeText(document.getElementById('supAddress').value, 240),
         notes: C.sanitizeText(document.getElementById('supNotes').value, 200)
       };
+      if (payload.gstin && !C.validateGSTIN(payload.gstin).valid) return S.toast('Invalid supplier GSTIN', true);
       if (editId) S.state.suppliers = S.state.suppliers.map(s => s.id === editId ? payload : s);
       else S.state.suppliers.unshift(payload);
       document.getElementById('supplierDialog').close();
@@ -735,12 +870,56 @@
       e.preventDefault();
       const name = C.sanitizeText(document.getElementById('newCategoryName').value, 40);
       if (!name) return;
+      const gstDef = S.num(document.getElementById('newCategoryGst')?.value, 18);
+      const hsnDef = C.sanitizeText(document.getElementById('newCategoryHsn')?.value || '', 16);
+      const subStr = C.sanitizeText(document.getElementById('newCategorySubs')?.value || '', 200);
+      const subs = S.cleanStringArray(subStr, 40, 20);
       S.state.settings.customCategories = S.state.settings.customCategories || [];
       if (!S.state.settings.customCategories.includes(name)) S.state.settings.customCategories.push(name);
+      S.state.settings.categoryMeta = S.state.settings.categoryMeta || {};
+      const prev = S.state.settings.categoryMeta[name] || { subcategories: [] };
+      S.state.settings.categoryMeta[name] = {
+        subcategories: [...new Set([...(prev.subcategories || []), ...subs])],
+        defaultGstRate: Math.max(0, gstDef),
+        defaultHsn: hsnDef
+      };
       document.getElementById('newCategoryName').value = '';
+      if (document.getElementById('newCategorySubs')) document.getElementById('newCategorySubs').value = '';
+      if (document.getElementById('newCategoryHsn')) document.getElementById('newCategoryHsn').value = '';
       S.persistAll(true);
-      S.toast('Category added');
+      S.toast('Category saved');
     });
+
+    document.getElementById('exportCategoryReportBtn')?.addEventListener('click', () => {
+      const cats = S.getAllCategories();
+      const rows = cats.map(c => {
+        const meta = S.getCategoryMeta(c);
+        const matched = S.state.items.filter(x => (x.category || '').trim() === c);
+        const units = matched.reduce((s, x) => s + S.num(x.quantity, 0), 0);
+        const costVal = matched.reduce((s, x) => s + S.effectiveBuyCost(x) * S.num(x.quantity, 0), 0);
+        const retailVal = matched.reduce((s, x) => s + S.num(x.sellPrice, 0) * S.num(x.quantity, 0), 0);
+        return [c, meta.defaultGstRate, meta.defaultHsn, matched.length, S.round3(units), costVal.toFixed(2), retailVal.toFixed(2)]
+          .map(v => `"${String(v).replace(/"/g, '""')}"`).join(',');
+      });
+      global.JoyBackup?.exportFileUniversal(`joy-category-stock-${S.todayISO()}.csv`, 'text/csv', ['Category,DefaultGST,DefaultHSN,Products,Units,CostValue,RetailValue', ...rows].join('\n'));
+    });
+
+    document.getElementById('hsnForm')?.addEventListener('submit', e => {
+      e.preventDefault();
+      const code = C.sanitizeText(document.getElementById('hsnCodeInput').value, 16);
+      const desc = C.sanitizeText(document.getElementById('hsnDescInput').value, 120);
+      if (!code || !desc) return S.toast('Enter HSN/SAC code and description', true);
+      const type = document.getElementById('hsnTypeInput')?.value || 'HSN';
+      const gstRate = Math.max(0, S.num(document.getElementById('hsnGstInput')?.value, 18));
+      const idx = S.state.hsnCodes.findIndex(h => h.code.toLowerCase() === code.toLowerCase());
+      const rec = { code, type, description: desc, gstRate };
+      if (idx >= 0) S.state.hsnCodes[idx] = rec;
+      else S.state.hsnCodes.unshift(rec);
+      e.target.reset();
+      S.persistAll(true);
+      S.toast(`HSN/SAC ${code} saved`);
+    });
+    document.getElementById('hsnSearchInput')?.addEventListener('input', renderHsnDirectory);
   }
 
   function refreshCrmSelects() {
@@ -767,6 +946,7 @@
     recordCreditPayment,
     createPurchaseOrder,
     convertPoToGrn,
+    adjustSupplierPayable,
     recordSupplierPayment,
     getWarrantyStatus,
     addWarrantyRecord,
@@ -776,6 +956,7 @@
     renderWarranties,
     renderSuppliers,
     renderCategories,
+    renderHsnDirectory,
     refreshCrmSelects,
     wireCrmEvents
   };

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'joy-stock-manager-v4.1';
+const CACHE_NAME = 'joy-stock-manager-v5.0';
 const ASSETS = [
   './',
   './index.html',

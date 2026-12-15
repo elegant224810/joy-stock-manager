@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JOY STOCK MANAGER V4 — AES-256-GCM Encrypted Backup, Retention & Restore
+   JOY STOCK MANAGER V5 — AES-256-GCM Encrypted Backup, Versioning, Preview & Restore
    ========================================================================== */
 (function (global) {
   'use strict';
@@ -46,6 +46,8 @@
       warranties: S.state.warranties,
       priceHistory: S.state.priceHistory,
       fyClosings: S.state.fyClosings,
+      reconciliations: S.state.reconciliations,
+      hsnCodes: S.state.hsnCodes,
       settings: cleanSettings
     };
   }
@@ -74,9 +76,9 @@
     if (shouldEncrypt && key) {
       const encryptedData = await C.encryptJsonAesGcm(data, key);
       return {
-        format: 'JOY_STOCK_BACKUP_V4',
+        format: 'JOY_STOCK_BACKUP_V5',
         app: 'JOY STOCK MANAGER',
-        version: 4,
+        version: 5,
         tier,
         createdAt: new Date().toISOString(),
         encrypted: true,
@@ -87,9 +89,9 @@
     }
 
     return {
-      format: 'JOY_STOCK_BACKUP_V4',
+      format: 'JOY_STOCK_BACKUP_V5',
       app: 'JOY STOCK MANAGER',
-      version: 4,
+      version: 5,
       tier,
       createdAt: new Date().toISOString(),
       encrypted: false,
@@ -176,6 +178,8 @@
       warranties: Array.isArray(data.warranties) ? data.warranties : [],
       priceHistory: Array.isArray(data.priceHistory) ? data.priceHistory : [],
       fyClosings: Array.isArray(data.fyClosings) ? data.fyClosings : [],
+      reconciliations: Array.isArray(data.reconciliations) ? data.reconciliations : [],
+      hsnCodes: Array.isArray(data.hsnCodes) ? data.hsnCodes : null,
       transactions: Array.isArray(data.transactions) ? data.transactions : [],
       categories: Array.isArray(data.categories) ? data.categories : [],
       settings: data.settings && typeof data.settings === 'object' ? { ...data.settings } : null
@@ -225,11 +229,11 @@
     };
   }
 
-  async function saveVerifiedBackupSnapshot({ tier = 'manual', envelope = null } = {}) {
+  async function saveVerifiedBackupSnapshot({ tier = 'manual', envelope = null, allowDuplicate = false } = {}) {
     const payload = envelope || await buildBackupEnvelope({ tier });
     const history = (await S.idbGetAll('backups')).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 
-    if ((tier === 'daily' || tier === 'auto') && history.length > 0 && history[0].checksum === payload.checksum) {
+    if (!allowDuplicate && history.length > 0 && history[0].checksum === payload.checksum) {
       S.state.backupMeta.lastAutoDate = S.todayISO();
       S.state.backupMeta.lastChecksum = payload.checksum;
       if (isAndroidBridge() && window.JoyAndroid.markBackupCompleted) {
@@ -347,6 +351,8 @@
       S.state.settings = Object.assign({}, S.DEFAULT_SETTINGS, d.settings);
       if (!S.state.settings.googleClientId && keepClientId) S.state.settings.googleClientId = keepClientId;
       delete S.state.settings.googleClientSecret;
+      if (d.hsnCodes) S.state.hsnCodes = d.hsnCodes;
+      if (d.reconciliations) S.state.reconciliations = d.reconciliations;
     }
 
     S.logAudit({ category: 'backup', action: 'RESTORE_COMPLETED', detail: secNote });
@@ -404,11 +410,41 @@
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
   }
 
+  function notifyBackupFailure(msg) {
+    S.state.backupMeta.lastFailure = msg;
+    S.logAudit({ category: 'backup', action: 'BACKUP_FAILED', detail: msg, severity: 'error' });
+    if (typeof document !== 'undefined') S.toast('Backup Alert: ' + msg, true);
+    if (isAndroidBridge() && window.JoyAndroid.notifyBackupFailure) {
+      try { window.JoyAndroid.notifyBackupFailure('JOY STOCK Backup Failed', msg); } catch {}
+    }
+  }
+
+  async function verifyAllLocalBackups() {
+    const all = await S.idbGetAll('backups');
+    let okCount = 0, failCount = 0, lockedCount = 0;
+    for (const rec of all) {
+      if (!rec.payload) { failCount++; continue; }
+      const val = await validateAndParseBackup(rec.payload);
+      if (val.valid) {
+        okCount++;
+        rec.verified = true;
+        await S.idbPutRecord('backups', rec);
+      } else if (val.needsPassphrase) {
+        lockedCount++;
+      } else {
+        failCount++;
+      }
+    }
+    return { total: all.length, okCount, failCount, lockedCount };
+  }
+
   async function runScheduledBackups(force = false) {
     if (!S.state.settings.autoBackupEnabled && !force) return;
     if (!hasAnyLiveData()) return;
     const today = S.todayISO();
-    if (!force && S.state.backupMeta.lastAutoDate === today) return;
+    const sched = S.state.settings.backupSchedule || 'daily';
+    if (!force && sched === 'weekly' && S.state.backupMeta.lastAutoDate && S.daysBetween(S.state.backupMeta.lastAutoDate, today) < 7) return;
+    if (!force && sched !== 'on_change' && S.state.backupMeta.lastAutoDate === today) return;
 
     try {
       const dayOfWeek = new Date().getDay();
@@ -423,13 +459,13 @@
       }
       if (res.saved && S.state.settings.autoBackupToDrive && global.JoySync?.isDriveReady()) {
         await uploadBackupToDrive(env, { silent: true }).catch(err => {
-          S.state.backupMeta.lastFailure = 'Auto cloud backup failed: ' + err.message;
-          S.persistAll(false, ['meta']);
+          notifyBackupFailure('Auto cloud backup failed: ' + err.message);
+          S.persistAll(false, ['meta', 'auditLogs']);
         });
       }
     } catch (e) {
-      S.state.backupMeta.lastFailure = e.message;
-      await S.persistAll(false, ['meta']);
+      notifyBackupFailure(e.message);
+      await S.persistAll(false, ['meta', 'auditLogs']);
     }
     if (typeof document !== 'undefined') renderBackupView();
   }
@@ -476,6 +512,39 @@
     return true;
   }
 
+  let pendingPreviewValidation = null;
+
+  function showRestorePreviewDialog(val) {
+    if (typeof document === 'undefined') return applyValidatedRestore(val, { sections: getSelectedRestoreSections() });
+    const dlg = document.getElementById('restorePreviewDialog');
+    const body = document.getElementById('restorePreviewBody');
+    if (!dlg || !body) return applyValidatedRestore(val, { sections: getSelectedRestoreSections() });
+
+    pendingPreviewValidation = val;
+    const s = val.summary;
+    const rows = [
+      ['Products', S.state.items.length, s.items],
+      ['Sales Bills', S.state.sales.length, s.sales],
+      ['Purchases', S.state.purchases.length, s.purchases],
+      ['Cashbook', S.state.cashbook.length, s.cashbook],
+      ['Customers', S.state.credits.length, s.credits],
+      ['Warranties', S.state.warranties.length, s.warranties]
+    ];
+    body.innerHTML = `
+      <div class="detailgrid" style="margin-top:0">
+        <div class="cell"><small>Backup Version</small><b>v${val.version} (${val.encrypted ? 'AES-256-GCM' : 'Plain'})</b></div>
+        <div class="cell"><small>Created</small><b>${S.formatDateTime(val.createdAt)}</b></div>
+      </div>
+      <div class="hint mono" style="margin-bottom:8px;word-break:break-all">SHA-256: ${S.esc(val.checksum)}</div>
+      ${val.warnings?.length ? `<div class="match-banner not-found" style="margin-bottom:8px"><small>WARNINGS</small><p class="hint" style="margin:4px 0 0">${S.esc(val.warnings.join(' · '))}</p></div>` : ''}
+      <div class="table-wrap"><table><thead><tr><th>Section</th><th class="num">Current Live</th><th class="num">Backup File</th></tr></thead><tbody>
+        ${rows.map(([lbl, cur, inc]) => `<tr><td><b>${lbl}</b></td><td class="num">${cur}</td><td class="num" style="color:var(--gold)"><b>${inc}</b></td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="hint" style="margin-top:8px">A safety pre-restore snapshot of your current live data will be saved automatically before overwriting.</p>
+    `;
+    dlg.showModal();
+  }
+
   async function handleIncomingBackupText(text, testOnly = false) {
     let val = await validateAndParseBackup(text);
     if (!val.valid && val.needsPassphrase) {
@@ -496,8 +565,7 @@
       return;
     }
 
-    const selected = getSelectedRestoreSections();
-    await applyValidatedRestore(val, { sections: selected });
+    showRestorePreviewDialog(val);
   }
 
   function getSelectedRestoreSections() {
@@ -566,6 +634,7 @@
                 <div class="hint">${rec.itemCount} items · ${rec.salesCount} bills · ${(S.num(rec.sizeBytes, 0) / 1024).toFixed(1)} KB</div>
               </div>
               <div style="display:flex;gap:5px;flex:0 0 auto">
+                <button type="button" class="secondary btn-xs" data-h-test="${rec.id}" title="Verify & Test Restore">Verify</button>
                 <button type="button" class="primary btn-xs" data-h-restore="${rec.id}">Restore</button>
                 <button type="button" class="secondary btn-xs" data-h-dl="${rec.id}">↓</button>
                 <button type="button" class="danger-soft btn-xs" data-h-del="${rec.id}">✕</button>
@@ -574,11 +643,15 @@
           `).join('')
         : '<p class="hint">No matching snapshots in local history.</p>';
 
+      histEl.querySelectorAll('[data-h-test]').forEach(b => b.onclick = async () => {
+        const rec = await S.idbGetRecord('backups', b.dataset.hTest);
+        if (!rec?.payload) return;
+        await handleIncomingBackupText(JSON.stringify(rec.payload), true);
+      });
       histEl.querySelectorAll('[data-h-restore]').forEach(b => b.onclick = async () => {
         const rec = await S.idbGetRecord('backups', b.dataset.hRestore);
         if (!rec?.payload) return;
-        const val = await validateAndParseBackup(rec.payload);
-        await applyValidatedRestore(val, { sections: getSelectedRestoreSections() });
+        await handleIncomingBackupText(JSON.stringify(rec.payload), false);
       });
       histEl.querySelectorAll('[data-h-dl]').forEach(b => b.onclick = async () => {
         const rec = await S.idbGetRecord('backups', b.dataset.hDl);
@@ -645,6 +718,27 @@
       st.retentionDaily = Math.max(5, S.num(e.target.value, 30)); S.persistAll(false, ['meta']);
     });
     if (document.getElementById('retentionDailyInput')) document.getElementById('retentionDailyInput').value = st.retentionDaily || 30;
+    const schedEl = document.getElementById('backupScheduleSelect');
+    if (schedEl) {
+      schedEl.value = st.backupSchedule || 'daily';
+      schedEl.onchange = () => { st.backupSchedule = schedEl.value; S.persistAll(false, ['meta']); S.toast(`Backup schedule: ${schedEl.value}`); };
+    }
+    document.getElementById('verifyAllBackupsBtn')?.addEventListener('click', async () => {
+      const r = await verifyAllLocalBackups();
+      const sum = document.getElementById('backupVerifySummary');
+      if (sum) sum.textContent = `Verified ${r.okCount}/${r.total} snapshots (${r.failCount} failed, ${r.lockedCount} passphrase-locked).`;
+      S.toast(r.failCount ? `${r.failCount} backup(s) failed verification!` : `All ${r.okCount} snapshot(s) verified!`, r.failCount > 0);
+      renderBackupView();
+    });
+    document.getElementById('closeRestorePreview')?.addEventListener('click', () => { pendingPreviewValidation = null; document.getElementById('restorePreviewDialog')?.close(); });
+    document.getElementById('cancelRestorePreviewBtn')?.addEventListener('click', () => { pendingPreviewValidation = null; document.getElementById('restorePreviewDialog')?.close(); });
+    document.getElementById('confirmRestorePreviewBtn')?.addEventListener('click', async () => {
+      if (!pendingPreviewValidation) return;
+      const val = pendingPreviewValidation;
+      pendingPreviewValidation = null;
+      document.getElementById('restorePreviewDialog')?.close();
+      await applyValidatedRestore(val, { skipConfirm: true, sections: getSelectedRestoreSections() });
+    });
 
     document.getElementById('setRecoveryPassBtn')?.addEventListener('click', async () => {
       const pass = await S.askPrompt('Recovery Encryption Passphrase', 'Enter passphrase (min 6 chars) used to encrypt/decrypt backups', '', 'password');
@@ -717,7 +811,7 @@
     document.getElementById('undoLastRestoreBtn')?.addEventListener('click', undoLastRestore);
     document.getElementById('runAutoBackupNowBtn')?.addEventListener('click', async () => {
       await runScheduledBackups(true);
-      S.toast('Verified snapshot saved');
+      S.toast('Verified snapshot check complete');
     });
     document.getElementById('driveBackup')?.addEventListener('click', () => uploadBackupToDrive());
     document.getElementById('driveRefreshBtn')?.addEventListener('click', listDriveBackups);
@@ -740,6 +834,7 @@
     saveVerifiedBackupSnapshot,
     applyValidatedRestore,
     undoLastRestore,
+    verifyAllLocalBackups,
     exportFileUniversal,
     runScheduledBackups,
     listDriveBackups,

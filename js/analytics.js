@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JOY STOCK MANAGER V4 — Analytics, Forecasting, Reports & AI Assistant
+   JOY STOCK MANAGER V5 — Dashboard Metrics, Monthly Profit Chart, Reports & AI
    ========================================================================== */
 (function (global) {
   'use strict';
@@ -181,36 +181,54 @@
   function renderDashboard() {
     if (typeof document === 'undefined') return;
     const today = S.todayISO();
-    const active = S.state.items.filter(x => x.status !== 'inactive');
+    const active = S.state.items.filter(x => x.status !== 'inactive' && x.status !== 'draft');
     const totalQty = active.reduce((s, x) => s + S.num(x.quantity, 0), 0);
-    const costVal = active.reduce((s, x) => s + S.num(x.buyPrice, 0) * S.num(x.quantity, 0), 0);
+    const costVal = active.reduce((s, x) => s + S.effectiveBuyCost(x) * S.num(x.quantity, 0), 0);
     const sellVal = active.reduce((s, x) => s + S.num(x.sellPrice, 0) * S.num(x.quantity, 0), 0);
     const potProfit = sellVal - costVal;
     const margin = sellVal > 0 ? (potProfit / sellVal) * 100 : 0;
-    const lowItems = active.filter(x => S.num(x.quantity, 0) > 0 && S.num(x.quantity, 0) <= S.minThreshold(x));
-    const outItems = active.filter(x => S.num(x.quantity, 0) === 0);
+    const lowItems = active.filter(x => x.productType !== 'service' && S.num(x.quantity, 0) > 0 && S.num(x.quantity, 0) <= S.minThreshold(x));
+    const outItems = active.filter(x => x.productType !== 'service' && S.num(x.quantity, 0) === 0);
 
     const canSeeProfit = S.hasPermission('viewProfit');
-    const todayFin = ACC ? ACC.computePeriodFinancials(today, today) : { netBilledAfterReturns: 0, salesCount: 0, actualNetProfit: 0, expenses: 0 };
+    const todayFin = ACC ? ACC.computePeriodFinancials(today, today) : { netBilledAfterReturns: 0, salesCount: 0, grossProfit: 0, netCogs: 0, actualNetProfit: 0, expenses: 0, totalMoneyReceived: 0, cashSales: 0, upiTotal: 0, cardTotal: 0, bankTotal: 0 };
+    const allFin = ACC ? ACC.computePeriodFinancials('', '') : { actualNetProfit: 0, netGstPayable: 0, gstCollected: 0, itcEligibleTotal: 0 };
     const monthCmp = getMonthlyComparison(today);
     const dead = getDeadStockItems(S.num(S.state.settings.deadStockDays, 30), today);
 
+    const pendingReceivables = S.state.credits.reduce((s, c) => s + Math.max(0, CRM ? CRM.getCustomerBalance(c) : 0), 0);
+    const debtorsCount = S.state.credits.filter(c => (CRM ? CRM.getCustomerBalance(c) : 0) > 0).length;
+    const supplierDues = S.state.suppliers.reduce((s, sup) => s + Math.max(0, S.num(sup.outstanding, 0)), 0);
+    const supDueCount = S.state.suppliers.filter(sup => S.num(sup.outstanding, 0) > 0).length;
+
     const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     setT('kpiTodaySales', S.cash(todayFin.netBilledAfterReturns));
-    setT('kpiTodayBills', `${todayFin.salesCount} bill(s) today`);
+    setT('kpiTodayBills', `${todayFin.salesCount} bill(s) · Revenue ≠ Profit`);
+    setT('kpiTodayGrossProfit', canSeeProfit ? S.cash(todayFin.grossProfit) : 'Hidden');
+    setT('kpiTodayCogs', `Before exp · COGS ${S.cash(todayFin.netCogs)}`);
+    setT('kpiTodayExpensesVal', S.cash(todayFin.expenses));
     setT('kpiTodayNetProfit', canSeeProfit ? S.cash(todayFin.actualNetProfit) : 'Hidden');
-    setT('kpiTodayExpenses', `Exp ${S.cash(todayFin.expenses)}`);
+    setT('kpiTodayExpenses', `After expenses · Net Profit`);
+
+    setT('kpiCashReceivedToday', S.cash(todayFin.totalMoneyReceived));
+    setT('kpiCashReceivedMeta', `Cash+UPI+Card+Bank (≠ Credit)`);
+    setT('kpiPendingPayments', S.cash(pendingReceivables));
+    setT('kpiPendingMeta', `${debtorsCount} customer(s) owe`);
+    setT('kpiSupplierDues', S.cash(supplierDues));
+    setT('kpiSupplierMeta', `${supDueCount} supplier(s) due`);
+
     setT('kpiMonthSales', S.cash(monthCmp.curRevenue));
     setT('kpiMonthCompare', monthCmp.revChangePct === null ? `Prev: ${S.cash(monthCmp.prevRevenue)}` : `${S.pctText(monthCmp.revChangePct)} vs last mo`);
     setT('kpiDeadStock', dead.length);
     setT('kpiDeadValue', `${S.cash(dead.reduce((s, d) => s + d.capitalLocked, 0))} idle`);
 
     setT('kpiProducts', active.length);
-    setT('kpiQty', totalQty);
+    setT('kpiQty', S.round3(totalQty));
     setT('kpiPurchase', S.cash(costVal));
     setT('kpiSelling', S.cash(sellVal));
     setT('kpiProfit', canSeeProfit ? S.cash(potProfit) : 'Hidden');
-    setT('kpiMargin', canSeeProfit ? `${margin.toFixed(1)}% margin` : 'Role restricted');
+    setT('kpiMargin', canSeeProfit ? `${margin.toFixed(1)}% expected (≠ realized)` : 'Role restricted');
+    setT('kpiRealizedAll', canSeeProfit ? S.cash(allFin.actualNetProfit) : 'Hidden');
     setT('kpiLow', lowItems.length);
     setT('kpiOut', outItems.length);
     setT('kpiCategories', S.getAllCategories().length);
@@ -246,19 +264,21 @@
       valChart.innerHTML = rows.length ? rows.map(([c, v]) => `<div class="bar-row"><div class="bar-meta"><span>${S.esc(c)}</span><b>${S.cash(v)}</b></div><div class="bar-track"><div class="bar-fill" style="width:${(v / maxC) * 100}%"></div></div></div>`).join('') : '<p class="hint">Add products to view category valuation.</p>';
     }
 
-    // 6-Month Flow chart
+    // 6-Month Monthly Profit Chart (Revenue vs Costs vs Profit)
     const flowChart = document.getElementById('dashFlowChart');
     if (flowChart) {
       const months = [], now = new Date();
       for (let i = 5; i >= 0; i--) {
         const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
         const mk = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-        const sTot = S.state.sales.filter(s => s.status !== 'cancelled' && String(s.date).startsWith(mk)).reduce((a, b) => a + S.num(b.grandTotal), 0);
-        const pTot = S.state.purchases.filter(p => String(p.date).startsWith(mk)).reduce((a, b) => a + S.num(b.total), 0);
-        months.push({ label: d.toLocaleString('en-US', { month: 'short' }), sTot, pTot });
+        const pf = ACC ? ACC.computePeriodFinancials(mk + '-01', mk + '-31') : { netRevenueExclGst: 0, netCogs: 0, expenses: 0, actualNetProfit: 0 };
+        const rev = Math.max(0, pf.netRevenueExclGst);
+        const cost = Math.max(0, S.round2(pf.netCogs + pf.expenses));
+        const profit = Math.max(0, canSeeProfit ? pf.actualNetProfit : 0);
+        months.push({ label: d.toLocaleString('en-US', { month: 'short' }), rev, cost, profit });
       }
-      const maxF = Math.max(1, ...months.flatMap(m => [m.sTot, m.pTot]));
-      flowChart.innerHTML = `<div class="flow-chart">${months.map(m => `<div class="flow-col"><div class="flow-bars"><div class="flow-bar buy" style="height:${Math.max(3, Math.round((m.pTot / maxF) * 86))}px"></div><div class="flow-bar sell" style="height:${Math.max(3, Math.round((m.sTot / maxF) * 86))}px"></div></div><span class="flow-label">${m.label}</span></div>`).join('')}</div><div class="flow-legend"><span><i style="background:var(--gold)"></i>Purchases</span><span><i style="background:var(--green)"></i>Sales</span></div>`;
+      const maxF = Math.max(1, ...months.flatMap(m => [m.rev, m.cost, m.profit]));
+      flowChart.innerHTML = `<div class="flow-chart">${months.map(m => `<div class="flow-col"><div class="flow-bars"><div class="flow-bar buy" style="height:${Math.max(3, Math.round((m.rev / maxF) * 86))}px" title="Revenue: ${S.cash(m.rev)}"></div><div class="flow-bar cost" style="height:${Math.max(3, Math.round((m.cost / maxF) * 86))}px" title="Costs: ${S.cash(m.cost)}"></div><div class="flow-bar sell" style="height:${Math.max(3, Math.round((m.profit / maxF) * 86))}px" title="Profit: ${S.cash(m.profit)}"></div></div><span class="flow-label">${m.label}</span></div>`).join('')}</div><div class="flow-legend"><span><i style="background:var(--gold)"></i>Revenue</span><span><i style="background:var(--red)"></i>Costs (COGS+Exp)</span><span><i style="background:var(--green)"></i>Net Profit</span></div>`;
     }
 
     const topEl = document.getElementById('dashTop');
@@ -288,10 +308,13 @@
     const txEl = document.getElementById('dashTxList');
     if (txEl) {
       const comb = [
-        ...S.state.sales.slice(0, 4).map(s => ({ k: 's', title: `${s.invoiceNo} · ${s.customerName}`, sub: s.date, amt: s.grandTotal, id: s.id })),
-        ...S.state.purchases.slice(0, 4).map(p => ({ k: 'p', title: `${p.invoiceNo} · ${p.supplier}`, sub: p.date, amt: p.total }))
-      ].slice(0, 6);
-      txEl.innerHTML = comb.length ? comb.map(t => `<div class="tx-item" ${t.k === 's' ? `data-dinv="${t.id}"` : ''}><div><b>${S.esc(t.title)}</b><div class="hint">${t.sub}</div></div><span class="badge ${t.k === 's' ? 'ok' : 'code'}">${t.k === 's' ? '+' : '-'}${S.cash(t.amt)}</span></div>`).join('') : '<p class="hint">No recent bills or purchases.</p>';
+        ...S.state.sales.slice(0, 5).map(s => ({ k: 's', ts: s.createdAt || s.date, title: `${s.invoiceNo} · ${s.customerName}`, sub: `Bill · ${s.date}`, amt: s.grandTotal, id: s.id })),
+        ...S.state.purchases.slice(0, 5).map(p => ({ k: 'p', ts: p.createdAt || p.date, title: `${p.invoiceNo} · ${p.supplier}`, sub: `Purchase · ${p.date}`, amt: p.total })),
+        ...S.state.salesReturns.slice(0, 4).map(r => ({ k: 'r', ts: r.createdAt || r.date, title: `${r.returnNo} · ${r.customerName}`, sub: `Return (${r.invoiceNo}) · ${r.date}`, amt: r.totalRefund }))
+      ].sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || ''))).slice(0, 8);
+      txEl.innerHTML = comb.length
+        ? comb.map(t => `<div class="tx-item" ${t.k === 's' ? `data-dinv="${t.id}"` : ''}><div><b>${S.esc(t.title)}</b><div class="hint">${S.esc(t.sub)}</div></div><span class="badge ${t.k === 's' ? 'ok' : t.k === 'r' ? 'low' : 'code'}">${t.k === 's' ? '+' : '-'}${S.cash(t.amt)}</span></div>`).join('')
+        : '<p class="hint">No recent bills, purchases or returns.</p>';
       txEl.querySelectorAll('[data-dinv]').forEach(el => el.onclick = () => global.JoyBilling?.openInvoiceModal(el.dataset.dinv));
     }
   }
@@ -391,32 +414,61 @@
         ['ACTUAL NET PROFIT', fin.actualNetProfit.toFixed(2), 'Gross profit minus operating expenses']
       ];
     } else if (reportType === 'cashflow') {
-      title = `Cash Flow Statement · ${label}`;
+      title = `Cash Flow & Payment Channels · ${label}`;
       summaryCards = [
         { k: 'Cash Inflow', v: S.cash(fin.totalCashIn) },
         { k: 'Cash Outflow', v: S.cash(fin.totalCashOut) },
-        { k: 'UPI / Bank', v: S.cash(fin.upiTotal + fin.bankTotal) },
+        { k: 'UPI / Card / Bank', v: S.cash(fin.upiTotal + fin.cardTotal + fin.bankTotal) },
         { k: 'Net Cash Flow', v: S.cash(fin.netCashFlow) }
       ];
       headers = ['Flow Category', 'Amount (INR)'];
       rows = [
         ['Cash Sales Received', fin.cashSales.toFixed(2)],
         ['UPI Collections', fin.upiTotal.toFixed(2)],
-        ['Bank / Card Collections', fin.bankTotal.toFixed(2)],
+        ['Card Collections', fin.cardTotal.toFixed(2)],
+        ['Bank Collections', fin.bankTotal.toFixed(2)],
         ['Total Cash Outflow (Expenses + Refunds + Payments)', fin.totalCashOut.toFixed(2)],
         ['NET PHYSICAL CASH FLOW', fin.netCashFlow.toFixed(2)]
       ];
     } else if (reportType === 'gst') {
-      title = `GSTR Sales & Tax Register · ${label}`;
+      title = `Sales GST & Tax Summary · ${label}`;
       const list = S.state.sales.filter(s => s.status !== 'cancelled' && inRange(s.date));
       headers = ['Date', 'Invoice No', 'Mode', 'Customer', 'GSTIN', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total'];
       rows = list.map(s => [s.date, s.invoiceNo, s.billingMode.toUpperCase(), s.customerName, s.customerGstin || 'B2C', S.num(s.taxableTotal).toFixed(2), S.num(s.cgstTotal).toFixed(2), S.num(s.sgstTotal).toFixed(2), S.num(s.igstTotal).toFixed(2), S.num(s.grandTotal).toFixed(2)]);
-      summaryCards = [{ k: 'Bills', v: list.length }, { k: 'GST Collected', v: S.cash(fin.gstCollected) }];
+      summaryCards = [
+        { k: 'Output GST', v: S.cash(fin.gstCollected) },
+        { k: 'Eligible ITC', v: S.cash(fin.itcEligibleTotal) },
+        { k: 'Net GST Payable', v: S.cash(fin.netGstPayable) }
+      ];
+    } else if (reportType === 'gst_purchase') {
+      title = `Purchase GST & Input Tax Credit (ITC) · ${label}`;
+      const list = S.state.purchases.filter(p => inRange(p.date));
+      headers = ['Date', 'Invoice', 'Supplier', 'GSTIN', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total GST', 'ITC Eligible'];
+      rows = list.map(p => [p.date, p.invoiceNo, p.supplier, p.supplierGstin || '—', S.num(p.taxableTotal, p.subtotal).toFixed(2), S.num(p.cgstTotal).toFixed(2), S.num(p.sgstTotal).toFixed(2), S.num(p.igstTotal).toFixed(2), S.num(p.gstTotal).toFixed(2), S.num(p.itcEligibleAmount).toFixed(2)]);
+      summaryCards = [
+        { k: 'Input GST Paid', v: S.cash(fin.purchaseGstTotal) },
+        { k: 'ITC Claimable', v: S.cash(fin.itcEligibleTotal) },
+        { k: 'Output GST', v: S.cash(fin.gstCollected) },
+        { k: 'Net GST Liability', v: S.cash(fin.netGstPayable) }
+      ];
+    } else if (reportType === 'category_stock') {
+      title = `Category-Level Stock Valuation`;
+      const cats = S.getAllCategories();
+      headers = ['Category', 'Default GST %', 'Products', 'Units', 'Cost Value', 'Retail Value', 'Expected Profit'];
+      rows = cats.map(c => {
+        const meta = S.getCategoryMeta(c);
+        const items = S.state.items.filter(x => (x.category || '').trim() === c);
+        const units = S.round3(items.reduce((s, x) => s + S.num(x.quantity, 0), 0));
+        const costV = S.round2(items.reduce((s, x) => s + S.effectiveBuyCost(x) * S.num(x.quantity, 0), 0));
+        const retV = S.round2(items.reduce((s, x) => s + S.num(x.sellPrice, 0) * S.num(x.quantity, 0), 0));
+        return [c, meta.defaultGstRate + '%', items.length, units, costV.toFixed(2), retV.toFixed(2), (retV - costV).toFixed(2)];
+      });
+      summaryCards = [{ k: 'Categories', v: cats.length }];
     } else if (reportType === 'purchase') {
       title = `Purchase Register · ${label}`;
       const list = S.state.purchases.filter(p => inRange(p.date));
-      headers = ['Date', 'Invoice', 'Supplier', 'Status', 'Subtotal', 'Expenses', 'Total'];
-      rows = list.map(p => [p.date, p.invoiceNo, p.supplier, p.paymentStatus, S.num(p.subtotal).toFixed(2), S.num(p.expenses).toFixed(2), S.num(p.total).toFixed(2)]);
+      headers = ['Date', 'Invoice', 'Supplier', 'Status', 'Taxable', 'GST', 'Expenses', 'Total'];
+      rows = list.map(p => [p.date, p.invoiceNo, p.supplier, p.paymentStatus, S.num(p.taxableTotal, p.subtotal).toFixed(2), S.num(p.gstTotal).toFixed(2), S.num(p.expenses).toFixed(2), S.num(p.total).toFixed(2)]);
       summaryCards = [{ k: 'Invoices', v: list.length }, { k: 'Total Spend', v: S.cash(list.reduce((s, p) => s + S.num(p.total), 0)) }];
     } else if (reportType === 'valuation' || reportType === 'deadstock') {
       const dead = getDeadStockItems(S.num(S.state.settings.deadStockDays, 30), S.todayISO());

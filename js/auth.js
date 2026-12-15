@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JOY STOCK MANAGER V4 — PIN Lock, Biometrics, Auto-Lock, RBAC & Audit Logs
+   JOY STOCK MANAGER V5 — PIN Lock, PIN Recovery, Biometrics, RBAC & Audit Logs
    ========================================================================== */
 (function (global) {
   'use strict';
@@ -13,6 +13,23 @@
     cashier: { editPrices: false, adjustStock: false, approveRefund: false, viewProfit: false, manageBackups: false, manageUsers: false, cancelBills: false, exportData: false },
     employee: { editPrices: false, adjustStock: false, approveRefund: false, viewProfit: false, manageBackups: false, manageUsers: false, cancelBills: false, exportData: false }
   };
+
+  const PERM_LABELS = {
+    editPrices: 'Edit Prices',
+    adjustStock: 'Adjust Stock',
+    approveRefund: 'Approve Refunds',
+    viewProfit: 'View Profit',
+    manageBackups: 'Manage Backups',
+    manageUsers: 'Manage Users',
+    cancelBills: 'Cancel Bills',
+    exportData: 'Export Data'
+  };
+
+  function getEffectiveRolePresets(role) {
+    const base = ROLE_PRESETS[role] || ROLE_PRESETS.cashier;
+    const custom = S.state.settings?.rolePermissions?.[role];
+    return custom ? { ...base, ...custom } : { ...base };
+  }
 
   let appLocked = false;
   let lastActivityAt = Date.now();
@@ -34,8 +51,58 @@
     S.state.security.pinHash = hash;
     S.state.security.failedAttempts = 0;
     S.state.security.lockedUntil = 0;
+    let recoveryKey = '';
+    if (!S.state.security.pinRecoveryHash) {
+      recoveryKey = generateAndStorePinRecoveryKey(false);
+    }
     S.logAudit({ category: 'security', action: 'PIN_ENABLED', detail: 'App PIN lock enabled/updated' });
     S.persistAll(true);
+    return { ok: true, recoveryKey };
+  }
+
+  function generateAndStorePinRecoveryKey(shouldPersist = true) {
+    const rawKey = C.generateRecoveryKey();
+    const norm = rawKey.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    const salt = C.generateSaltHex(12);
+    S.state.security.pinRecoverySalt = salt;
+    S.state.security.pinRecoveryHash = C.sha256HexSync(`${salt}:joy-pin-rec:${norm}`);
+    if (shouldPersist) {
+      S.logAudit({ category: 'security', action: 'PIN_RECOVERY_GENERATED', detail: 'PIN recovery key rotated' });
+      S.persistAll(true);
+    }
+    return rawKey;
+  }
+
+  function recoverPinWithKey(recoveryKeyInput, newPin) {
+    const sec = S.state.security;
+    if (!sec.pinRecoveryHash || !sec.pinRecoverySalt) {
+      return { ok: false, error: 'No PIN recovery key configured.' };
+    }
+    const norm = String(recoveryKeyInput || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    if (!norm || norm.length < 12) {
+      return { ok: false, error: 'Enter the full 24-character recovery key.' };
+    }
+    const candidate = C.sha256HexSync(`${sec.pinRecoverySalt}:joy-pin-rec:${norm}`);
+    if (candidate !== sec.pinRecoveryHash) {
+      S.logAudit({ category: 'security', action: 'PIN_RECOVERY_FAILED', detail: 'Invalid PIN recovery key attempted', severity: 'warn' });
+      S.persistAll(false, ['auditLogs']);
+      return { ok: false, error: 'Invalid recovery key.' };
+    }
+    const cleanPin = String(newPin || '').trim();
+    if (!/^\d{4,8}$/.test(cleanPin)) {
+      return { ok: false, error: 'New PIN must be 4 to 8 digits.' };
+    }
+    const salt = C.generateSaltHex(16);
+    sec.pinEnabled = true;
+    sec.pinSalt = salt;
+    sec.pinHash = C.hashPinSync(cleanPin, salt);
+    sec.failedAttempts = 0;
+    sec.lockedUntil = 0;
+    appLocked = false;
+    lastActivityAt = Date.now();
+    S.logAudit({ category: 'security', action: 'PIN_RECOVERED', detail: 'App PIN reset via recovery key', severity: 'warn' });
+    S.persistAll(true);
+    updateLockOverlay();
     return { ok: true };
   }
 
@@ -106,6 +173,9 @@
       const bioOk = S.state.security.biometricEnabled && isAndroidBridge() && window.JoyAndroid.isBiometricAvailable();
       bioBtn.classList.toggle('hidden', !bioOk);
     }
+    const forgotBtn = document.getElementById('lockForgotPinBtn');
+    if (forgotBtn) forgotBtn.classList.toggle('hidden', !S.state.security.pinRecoveryHash);
+    document.getElementById('lockRecoveryBox')?.classList.add('hidden');
     if (appLocked) {
       const inp = document.getElementById('lockPinInput');
       if (inp) { inp.value = ''; setTimeout(() => inp.focus(), 50); }
@@ -127,7 +197,8 @@
     const cleanName = C.sanitizeText(name, 60);
     if (!cleanName) return { ok: false, error: 'Enter staff member name.' };
     const safeRole = ROLE_PRESETS[role] ? role : 'cashier';
-    const perms = permissions ? Object.assign({}, ROLE_PRESETS[safeRole], permissions) : { ...ROLE_PRESETS[safeRole] };
+    const basePerms = getEffectiveRolePresets(safeRole);
+    const perms = permissions ? Object.assign({}, basePerms, permissions) : basePerms;
 
     const existing = id ? S.state.users.find(u => u.id === id) : null;
     const salt = pin ? C.generateSaltHex(12) : (existing?.pinSalt || '');
@@ -202,6 +273,11 @@
       ).join('');
     }
 
+    const pinStatus = document.getElementById('settingsPinRecoveryStatus');
+    if (pinStatus) {
+      pinStatus.textContent = sec.pinRecoveryHash ? 'PIN recovery key configured' : 'No PIN recovery key generated yet';
+    }
+
     const usersList = document.getElementById('rbacUsersList');
     if (usersList) {
       usersList.innerHTML = S.state.users.map(u => `
@@ -224,10 +300,52 @@
       });
     }
 
+    const permEl = document.getElementById('rbacPermissionsMatrix');
+    if (permEl) {
+      const canEdit = S.hasPermission('manageUsers');
+      const editRoles = ['manager', 'cashier', 'employee'];
+      permEl.innerHTML = editRoles.map(role => {
+        const p = getEffectiveRolePresets(role);
+        return `
+          <div class="pos-line" style="margin-bottom:6px">
+            <div class="card-head" style="margin-bottom:6px"><b style="text-transform:uppercase">${role}</b><span class="hint">Role permissions</span></div>
+            <div class="pill-row">
+              ${Object.entries(PERM_LABELS).map(([k, lbl]) => `
+                <label style="margin:0;display:inline-flex;align-items:center;gap:4px;font-size:11px">
+                  <input type="checkbox" data-role-perm="${role}:${k}" ${p[k] ? 'checked' : ''} ${canEdit ? '' : 'disabled'} style="width:auto;min-height:0">
+                  <span>${lbl}</span>
+                </label>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }).join('');
+      permEl.querySelectorAll('[data-role-perm]').forEach(chk => {
+        chk.onchange = () => {
+          if (!S.hasPermission('manageUsers')) return;
+          const [role, key] = chk.dataset.rolePerm.split(':');
+          S.state.settings.rolePermissions = S.state.settings.rolePermissions || {};
+          S.state.settings.rolePermissions[role] = { ...getEffectiveRolePresets(role), [key]: chk.checked };
+          S.state.users.forEach(u => {
+            if (u.role === role) u.permissions = { ...u.permissions, [key]: chk.checked };
+          });
+          S.logAudit({ category: 'rbac', action: 'ROLE_PERMISSION_UPDATED', detail: `${role}.${key} = ${chk.checked}`, severity: 'warn' });
+          S.persistAll(true);
+        };
+      });
+    }
+
+    const auditCat = document.getElementById('auditFilterCat')?.value || '';
+    const auditQ = (document.getElementById('auditSearchInput')?.value || '').trim().toLowerCase();
     const auditEl = document.getElementById('securityAuditList');
     if (auditEl) {
-      auditEl.innerHTML = S.state.auditLogs.length
-        ? S.state.auditLogs.slice(0, 30).map(a => `
+      const filteredAudit = S.state.auditLogs.filter(a => {
+        if (auditCat && a.category !== auditCat) return false;
+        if (auditQ && ![a.action, a.actorName, a.detail, a.category].join(' ').toLowerCase().includes(auditQ)) return false;
+        return true;
+      });
+      auditEl.innerHTML = filteredAudit.length
+        ? filteredAudit.slice(0, 40).map(a => `
             <div class="tx-item" style="cursor:default">
               <div>
                 <b>${S.esc(a.action)} · ${S.esc(a.actorName)}</b>
@@ -236,7 +354,7 @@
               <span class="badge ${a.severity === 'error' ? 'out' : a.severity === 'warn' ? 'low' : 'gold'}">${S.esc(a.category)}</span>
             </div>
           `).join('')
-        : '<p class="hint">No security events logged yet.</p>';
+        : '<p class="hint">No matching security events logged.</p>';
     }
   }
 
@@ -290,6 +408,32 @@
 
     document.getElementById('lockBiometricBtn')?.addEventListener('click', triggerBiometricUnlock);
     document.getElementById('lockNowHeaderBtn')?.addEventListener('click', () => lockAppNow('Manual header lock'));
+    document.getElementById('lockForgotPinBtn')?.addEventListener('click', () => {
+      document.getElementById('lockRecoveryBox')?.classList.toggle('hidden');
+    });
+    document.getElementById('lockRecoverBtn')?.addEventListener('click', () => {
+      const k = document.getElementById('lockRecoveryKeyInput')?.value || '';
+      const np = document.getElementById('lockRecoveryNewPin')?.value || '';
+      const res = recoverPinWithKey(k, np);
+      const errEl = document.getElementById('lockErrorMsg');
+      if (!res.ok) {
+        if (errEl) errEl.textContent = res.error;
+      } else {
+        if (errEl) errEl.textContent = '';
+        S.toast('PIN reset and app unlocked!');
+      }
+    });
+    document.getElementById('genPinRecoveryBtn')?.addEventListener('click', async () => {
+      const k = generateAndStorePinRecoveryKey(true);
+      await S.askConfirm('PIN Recovery Key', `Save this recovery key securely. Use it if you forget your PIN:\n\n${k}`, 'Saved');
+    });
+    document.getElementById('auditFilterCat')?.addEventListener('change', renderSecurityAndUsers);
+    document.getElementById('auditSearchInput')?.addEventListener('input', renderSecurityAndUsers);
+    document.getElementById('exportAuditBtn')?.addEventListener('click', () => {
+      if (!S.hasPermission('exportData')) return S.toast('Export restricted for this role', true);
+      const rows = S.state.auditLogs.map(a => [a.timestamp, a.category, a.action, a.actorName, a.severity, a.detail].map(v => `"${String(v || '').replace(/"/g, '""')}"`).join(','));
+      global.JoyBackup?.exportFileUniversal(`joy-audit-log-${S.todayISO()}.csv`, 'text/csv', ['Timestamp,Category,Action,Actor,Severity,Detail', ...rows].join('\n'));
+    });
 
     window.onAndroidBiometricResult = res => {
       if (res && res.ok) {
@@ -313,6 +457,9 @@
         const res = setPinCode(pin);
         if (!res.ok) { S.toast(res.error, true); e.target.checked = false; return; }
         S.toast('PIN lock enabled!');
+        if (res.recoveryKey) {
+          await S.askConfirm('Save PIN Recovery Key', `Store this recovery key in a safe place in case you forget your PIN:\n\n${res.recoveryKey}`, 'I Saved It');
+        }
       } else {
         const cur = await S.askPrompt('Verify Current PIN', 'Enter current PIN to disable lock', '', 'password');
         if (cur === null) { e.target.checked = true; return; }
@@ -357,7 +504,11 @@
 
   const api = {
     ROLE_PRESETS,
+    PERM_LABELS,
+    getEffectiveRolePresets,
     setPinCode,
+    generateAndStorePinRecoveryKey,
+    recoverPinWithKey,
     disablePinCode,
     verifyPinAttempt,
     lockAppNow,

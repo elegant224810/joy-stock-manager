@@ -27,7 +27,17 @@ for (const file of jsFiles) {
   }
 }
 assert.deepEqual(missingIds, [], `Missing DOM IDs: ${missingIds.join(', ')}`);
-console.log('✓ All V4 DOM IDs verified across 14 JS modules');
+console.log('✓ All V5 DOM IDs verified across 14 JS modules');
+
+// 1b. Verify V5 Bottom Nav structure (strictly 4 buttons: Home, Scan, Add, Inventory) & Topbar POS/Menu
+const navMatch = html.match(/<nav class="bottom-nav"[\s\S]*?<\/nav>/);
+assert.ok(navMatch, 'Bottom nav must exist');
+const navBtns = [...navMatch[0].matchAll(/<button\b[^>]*>/g)];
+assert.equal(navBtns.length, 4, 'Bottom nav must contain strictly 4 buttons');
+assert.ok(navMatch[0].includes('data-nav="dashboard"') && navMatch[0].includes('data-nav="scanner"') && navMatch[0].includes('id="bnavAddBtn"') && navMatch[0].includes('data-nav="inventory"'));
+assert.ok(!navMatch[0].includes('data-nav="sales"') && !navMatch[0].includes('id="moreMenuBtn"'));
+assert.ok(html.includes('id="topPosBtn"') && html.includes('id="moreMenuBtn"'));
+console.log('✓ V5 Navigation layout verified: 4 bottom buttons (Home, Scan, Add, Inventory) + Topbar POS & Menu');
 
 // 2. Verify NO insecure v3 patterns remain
 for (const file of jsFiles) {
@@ -190,10 +200,69 @@ console.log('✓ Split Payment, QR Invoice, PO/GRN, Price History, Cashbook, AI 
   // Diagnostics
   const diag = await Diag.runDiagnosticsReport();
   assert.equal(diag.healthy, true);
+  assert.equal(diag.version, '5.0');
+  assert.ok(diag.checks.some(c => c.name.includes('Encryption') && c.ok));
+  assert.ok(diag.checks.some(c => c.name.includes('Permissions')));
 }
-console.log('✓ Encrypted AES-256-GCM Backup/Restore & System Diagnostics verified');
+console.log('✓ Encrypted AES-256-GCM Backup/Restore & V5 System Diagnostics verified');
 
-// 8. Test IndexedDB Transactional Flush, Backup Save/Verify/Restore & v2->v4 Migration with Full IDB Mock
+// 7b. Test V5 Features: PurchaseDate preservation, Alternate Barcodes, Variants, Decimal Qty, Merge, Bulk Ops, 4-way Payments, ITC & PIN Recovery
+resetState();
+{
+  // Purchase Date preservation
+  const noDate = S.normalizeItem({ id: 'nd-1', name: 'Old Stock Item', buyPrice: 100, sellPrice: 150, quantity: 2.5 });
+  assert.equal(noDate.purchaseDate, '');
+  assert.equal(noDate.quantity, 2.5);
+  const dated = S.normalizeItem({ id: 'dt-1', name: 'Dated Item', purchaseDate: '2025-05-10', buyPrice: 200, purchaseDiscount: 20, purchaseExtraExpense: 10, sellPrice: 300, alternateBarcodes: ['ALT-100', 'ALT-200'], modelNumber: 'M-500', partNumber: 'P-99' });
+  assert.equal(dated.purchaseDate, '2025-05-10');
+  assert.equal(S.effectiveBuyCost(dated), 190);
+  S.state.items.push(noDate, dated);
+  assert.equal(S.findByBarcodeOrSku('ALT-200')?.id, 'dt-1');
+
+  // Duplicate detection & merge
+  const dupItem = S.normalizeItem({ id: 'dt-2', name: 'Dated Item', barcode: 'ALT-100', quantity: 3, buyPrice: 200, sellPrice: 300 });
+  S.state.items.push(dupItem);
+  assert.ok(INV.detectDuplicateProducts().length >= 1);
+  const mergeRes = INV.mergeProducts('dt-1', 'dt-2');
+  assert.equal(mergeRes.ok, true);
+  assert.equal(S.state.items.find(x => x.id === 'dt-1')?.quantity, 3);
+  assert.equal(S.state.items.some(x => x.id === 'dt-2'), false);
+
+  // Bulk stock & bulk purchase price adjustment
+  assert.equal(INV.applyBulkStockAdjustment({ mode: 'add', qty: 2 }).updated, 2);
+  assert.equal(S.state.items.find(x => x.id === 'nd-1')?.quantity, 4.5);
+  assert.equal(INV.applyBulkPriceAdjustment({ field: 'buyPrice', mode: 'flat', flatChange: 50 }).updated, 2);
+  assert.equal(S.state.items.find(x => x.id === 'nd-1')?.buyPrice, 150);
+
+  // 4-way payment & Purchase ITC
+  const sale4 = Bill.commitSaleRecord({
+    cartLines: [{ itemId: 'dt-1', name: 'Dated Item', qty: 1, unitPrice: 1180, buyPrice: 190, gstRate: 18 }],
+    billingMode: 'gst', gstInclusive: true, date: '2026-12-15',
+    paymentMode: 'split', splitPayments: { cash: 300, upi: 300, card: 300, bank: 280 }
+  });
+  assert.equal(sale4.ok, true);
+  S.state.purchases.push({ id: 'p-itc', invoiceNo: 'PINV-99', supplier: 'Apex', date: '2026-12-15', taxableTotal: 500, gstTotal: 90, itcEligibleAmount: 90, total: 590 });
+  const fin15 = ACC.computePeriodFinancials('2026-12-15', '2026-12-15');
+  assert.equal(fin15.cardTotal, 300);
+  assert.equal(fin15.bankTotal, 280);
+  assert.equal(fin15.upiTotal, 300);
+  assert.equal(fin15.itcEligibleTotal, 90);
+  assert.equal(fin15.netGstPayable, 90); // 180 output GST - 90 ITC = 90
+
+  // PIN Recovery
+  const pinSet = Auth.setPinCode('1234');
+  assert.ok(pinSet.recoveryKey);
+  Auth.lockAppNow('Test');
+  const recBad = Auth.recoverPinWithKey('WRONG-KEY-1234', '5678');
+  assert.equal(recBad.ok, false);
+  const recOk = Auth.recoverPinWithKey(pinSet.recoveryKey, '5678');
+  assert.equal(recOk.ok, true);
+  assert.equal(Auth.verifyPinAttempt('5678').ok, true);
+}
+console.log('✓ V5 Purchase Date Preservation, Alt Barcodes, Merge, Bulk Ops, 4-Way Split, ITC & PIN Recovery verified');
+
+await S.persistAll(false);
+// 8. Test IndexedDB Transactional Flush, Backup Save/Verify/Restore & v2->v5 Migration with Full IDB Mock
 {
   const storesData = new Map();
   const makeReq = resultFn => {
@@ -275,4 +344,4 @@ console.log('✓ Encrypted AES-256-GCM Backup/Restore & System Diagnostics verif
 }
 console.log('✓ Full IndexedDB Migration, Transactional Flush, Backup Verification & Secret Purge verified');
 
-console.log('\nALL V4 VERIFICATION TESTS PASSED!');
+console.log('\nALL V5 VERIFICATION TESTS PASSED!');

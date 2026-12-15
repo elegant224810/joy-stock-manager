@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JOY STOCK MANAGER V4 — POS, GST/Non-GST, Hold/Split, QR Invoices & Returns
+   JOY STOCK MANAGER V5 — POS, GST/Non-GST, Variants, Split 4-Way, QR & Returns
    ========================================================================== */
 (function (global) {
   'use strict';
@@ -32,7 +32,7 @@
     const isGst = billingMode === 'gst';
 
     const preLines = cartLines.map(raw => {
-      const qty = Math.max(0, S.num(raw.qty, 0));
+      const qty = Math.max(0, S.round3(S.num(raw.qty, 0)));
       const unitPrice = Math.max(0, S.num(raw.unitPrice, 0));
       const buyPrice = Math.max(0, S.num(raw.buyPrice, 0));
       const gstRate = isGst ? Math.max(0, S.num(raw.gstRate, 0)) : 0;
@@ -158,43 +158,50 @@
     };
   }
 
-  /* ---------- CART, HOLD & RESUME BILL ---------- */
-  function addProductToCart(itemOrId, qty = 1, serialInput = '') {
+  /* ---------- CART, VARIANTS, HOLD & RESUME BILL ---------- */
+  function addProductToCart(itemOrId, qty = 1, serialInput = '', variantId = '') {
     const item = typeof itemOrId === 'string' ? S.state.items.find(x => x.id === itemOrId) : itemOrId;
     if (!item) return false;
-    const addQty = Math.max(1, S.num(qty, 1));
-    const avail = S.num(item.quantity, 0);
-    if (avail <= 0) {
-      S.toast(`${item.name} is out of stock`, true);
+    const addQty = Math.max(0.001, S.round3(S.num(qty, 1)));
+    const isService = item.productType === 'service';
+    const variant = variantId && Array.isArray(item.variants) ? item.variants.find(v => v.id === variantId) : null;
+    const avail = isService ? 999999 : S.num(variant ? variant.quantity : item.quantity, 0);
+    const displayName = variant ? `${item.name} (${[variant.size, variant.color, variant.model, variant.name].filter(Boolean).join(' / ')})` : item.name;
+
+    if (!isService && avail <= 0) {
+      S.toast(`${displayName} is out of stock`, true);
       return false;
     }
-    const existing = posCart.find(c => c.itemId === item.id);
+    const existing = posCart.find(c => c.itemId === item.id && (c.variantId || '') === (variantId || ''));
     if (existing) {
-      if (existing.qty + addQty > avail) {
-        S.toast(`Only ${avail} in stock for ${item.name}`, true);
+      if (!isService && existing.qty + addQty > avail) {
+        S.toast(`Only ${avail} in stock for ${displayName}`, true);
         return false;
       }
-      existing.qty += addQty;
+      existing.qty = S.round3(existing.qty + addQty);
       if (serialInput) {
         const snList = serialInput.split(/[,;\n]/).map(s => s.trim()).filter(Boolean);
         existing.serialNumbers = [...new Set([...(existing.serialNumbers || []), ...snList])];
       }
     } else {
-      if (addQty > avail) {
-        S.toast(`Only ${avail} in stock for ${item.name}`, true);
+      if (!isService && addQty > avail) {
+        S.toast(`Only ${avail} in stock for ${displayName}`, true);
         return false;
       }
       posCart.push({
         cartId: S.uid(),
         itemId: item.id,
-        name: item.name,
-        sku: item.sku || '',
-        barcode: item.barcode || '',
+        variantId: variant?.id || '',
+        name: displayName,
+        sku: variant?.sku || item.sku || '',
+        barcode: variant?.barcode || item.barcode || '',
         hsn: item.hsn || '',
+        unit: item.unit || 'pcs',
+        productType: item.productType || 'goods',
         maxQty: avail,
         qty: addQty,
-        unitPrice: S.num(item.sellPrice, 0),
-        buyPrice: S.num(item.buyPrice, 0),
+        unitPrice: S.num(variant?.sellPrice ?? item.sellPrice, 0),
+        buyPrice: S.num(variant?.buyPrice ?? S.effectiveBuyCost(item), 0),
         discountType: 'flat',
         discountValue: 0,
         gstRate: item.gstRate === undefined ? 18 : S.num(item.gstRate, 18),
@@ -292,7 +299,7 @@
       for (const [itemId, need] of qtyById.entries()) {
         const it = S.state.items.find(x => x.id === itemId);
         if (!it) return { ok: false, error: 'Product missing from catalog.' };
-        if (need > S.num(it.quantity, 0)) {
+        if (it.productType !== 'service' && need > S.num(it.quantity, 0)) {
           return { ok: false, error: `Insufficient stock for ${it.name} (Available ${it.quantity}, Need ${need})` };
         }
       }
@@ -331,9 +338,10 @@
     } else if (paymentMode === 'split' && splitPayments) {
       const cAmt = Math.max(0, S.round2(S.num(splitPayments.cash, 0)));
       const uAmt = Math.max(0, S.round2(S.num(splitPayments.upi, 0)));
+      const cardAmt = Math.max(0, S.round2(S.num(splitPayments.card, 0)));
       const bAmt = Math.max(0, S.round2(S.num(splitPayments.bank, 0)));
-      finalPaid = Math.min(grandTotal, S.round2(cAmt + uAmt + bAmt));
-      split = { cash: cAmt, upi: uAmt, bank: bAmt };
+      finalPaid = Math.min(grandTotal, S.round2(cAmt + uAmt + cardAmt + bAmt));
+      split = { cash: cAmt, upi: uAmt, card: cardAmt, bank: bAmt };
     } else if (paymentMode === 'partial') {
       finalPaid = Math.min(grandTotal, Math.max(0, S.round2(S.num(paidAmount, 0))));
     }
@@ -399,13 +407,18 @@
     };
 
     // Deduct stock & update warranties
-    calc.items.forEach(line => {
+    calc.items.forEach((line, idx) => {
+      const origCart = cartLines[idx] || {};
       const item = S.state.items.find(x => x.id === line.itemId);
-      if (item) {
+      if (item && item.productType !== 'service') {
         const before = S.num(item.quantity, 0);
-        item.quantity = Math.max(0, before - line.qty);
+        item.quantity = Math.max(0, S.round3(before - line.qty));
         item.locations = item.locations || { 'Main Store': before };
-        item.locations['Main Store'] = Math.max(0, S.num(item.locations['Main Store'], before) - line.qty);
+        item.locations['Main Store'] = Math.max(0, S.round3(S.num(item.locations['Main Store'], before) - line.qty));
+        if (origCart.variantId && Array.isArray(item.variants)) {
+          const v = item.variants.find(vr => vr.id === origCart.variantId);
+          if (v) v.quantity = Math.max(0, S.round3(S.num(v.quantity, 0) - line.qty));
+        }
         item.lastSoldAt = date;
         item.updatedAt = new Date().toISOString();
         S.recordStockMovement({ item, type: 'sale', delta: -line.qty, before, after: item.quantity, reason: `Bill ${invoiceNo}`, note: sale.customerName });
@@ -755,7 +768,7 @@
                 <div class="pos-line-grid">
                   <div class="qty-ctrl">
                     <button type="button" data-cart-dec="${idx}">−</button>
-                    <input class="pos-num" type="number" min="1" max="${Math.max(1, stockLeft)}" value="${line.qty}" data-cart-qty="${idx}">
+                    <input class="pos-num" type="number" min="0.001" step="any" max="${line.productType === 'service' ? 999999 : Math.max(1, stockLeft)}" value="${line.qty}" data-cart-qty="${idx}">
                     <button type="button" data-cart-inc="${idx}">+</button>
                   </div>
                   <label style="margin:0">Rate (₹)<input type="number" min="0" step="0.01" value="${line.unitPrice}" data-cart-price="${idx}" ${S.hasPermission('editPrices') ? '' : 'readonly'}></label>
@@ -810,7 +823,10 @@
     if (payMode === 'credit') paidPreview = 0;
     else if (payMode === 'partial') paidPreview = S.num(document.getElementById('posPaidAmount')?.value, 0);
     else if (payMode === 'split') {
-      paidPreview = S.num(document.getElementById('posSplitCash')?.value, 0) + S.num(document.getElementById('posSplitUpi')?.value, 0) + S.num(document.getElementById('posSplitBank')?.value, 0);
+      paidPreview = S.num(document.getElementById('posSplitCash')?.value, 0)
+        + S.num(document.getElementById('posSplitUpi')?.value, 0)
+        + S.num(document.getElementById('posSplitCard')?.value, 0)
+        + S.num(document.getElementById('posSplitBank')?.value, 0);
     }
     const due = Math.max(0, S.round2(calc.grandTotal - paidPreview));
     const balEl = document.getElementById('posCreditBalancePreview');
@@ -838,8 +854,20 @@
     if (sel) {
       const prev = sel.value;
       sel.innerHTML = `<option value="">Select product to add…</option>` +
-        S.state.items.filter(x => x.status !== 'inactive').map(x => `<option value="${x.id}">${S.esc(x.name)} · ${S.cash(x.sellPrice)} (Qty: ${x.quantity})</option>`).join('');
+        S.state.items.filter(x => x.status !== 'inactive' && x.status !== 'draft').map(x => `<option value="${x.id}">${S.esc(x.name)} · ${S.cash(x.sellPrice)} (${x.productType === 'service' ? 'Service' : `Qty: ${x.quantity}`})</option>`).join('');
       if (S.state.items.some(x => x.id === prev)) sel.value = prev;
+    }
+    const varSel = document.getElementById('posVariantSelect');
+    if (varSel && sel) {
+      const item = S.state.items.find(x => x.id === sel.value);
+      const vars = item?.variants || [];
+      varSel.classList.toggle('hidden', vars.length === 0);
+      if (vars.length) {
+        varSel.innerHTML = `<option value="">Default (${S.cash(item.sellPrice)})</option>` +
+          vars.map(v => `<option value="${v.id}">${S.esc([v.size, v.color, v.model, v.name].filter(Boolean).join(' / '))} · ${S.cash(v.sellPrice)} (Qty: ${v.quantity})</option>`).join('');
+      } else {
+        varSel.innerHTML = '';
+      }
     }
     const dateEl = document.getElementById('posSaleDate');
     if (dateEl && !dateEl.value) dateEl.value = S.todayISO();
@@ -987,15 +1015,31 @@
     document.getElementById('posGstInclusive')?.addEventListener('change', e => { posGstInclusive = e.target.checked; renderPosCart(); });
     document.getElementById('posSupplyType')?.addEventListener('change', e => { posSupplyType = e.target.value; renderPosCart(); });
     document.getElementById('posRoundOff')?.addEventListener('change', e => { posRoundOff = e.target.checked; renderPosCart(); });
-    ['posBillDiscType', 'posBillDiscVal', 'posServiceCharge', 'posPaymentMode', 'posPaidAmount', 'posSplitCash', 'posSplitUpi', 'posSplitBank'].forEach(id => {
+    ['posBillDiscType', 'posBillDiscVal', 'posServiceCharge', 'posPaymentMode', 'posPaidAmount', 'posSplitCash', 'posSplitUpi', 'posSplitCard', 'posSplitBank'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', renderPosCart);
+    });
+
+    document.getElementById('posProductSelect')?.addEventListener('change', () => {
+      const sel = document.getElementById('posProductSelect');
+      const varSel = document.getElementById('posVariantSelect');
+      if (!varSel || !sel) return;
+      const item = S.state.items.find(x => x.id === sel.value);
+      const vars = item?.variants || [];
+      varSel.classList.toggle('hidden', vars.length === 0);
+      if (vars.length) {
+        varSel.innerHTML = `<option value="">Default (${S.cash(item.sellPrice)})</option>` +
+          vars.map(v => `<option value="${v.id}">${S.esc([v.size, v.color, v.model, v.name].filter(Boolean).join(' / '))} · ${S.cash(v.sellPrice)} (Qty: ${v.quantity})</option>`).join('');
+      }
     });
 
     document.getElementById('posAddSelectedBtn')?.addEventListener('click', () => {
       const id = document.getElementById('posProductSelect').value;
       if (!id) return S.toast('Choose a product', true);
-      if (addProductToCart(id, S.num(document.getElementById('posQuickQty').value, 1))) document.getElementById('posQuickQty').value = 1;
+      const varId = document.getElementById('posVariantSelect')?.value || '';
+      if (addProductToCart(id, S.num(document.getElementById('posQuickQty').value, 1), '', varId)) {
+        document.getElementById('posQuickQty').value = 1;
+      }
     });
     document.getElementById('posQuickBarcodeForm')?.addEventListener('submit', e => {
       e.preventDefault();
@@ -1041,13 +1085,14 @@
         splitPayments: {
           cash: S.num(document.getElementById('posSplitCash')?.value, 0),
           upi: S.num(document.getElementById('posSplitUpi')?.value, 0),
+          card: S.num(document.getElementById('posSplitCard')?.value, 0),
           bank: S.num(document.getElementById('posSplitBank')?.value, 0)
         },
         notes: document.getElementById('posSaleNotes').value.trim()
       });
       if (!res.ok) return S.toast(res.error, true);
       posCart = [];
-      ['posBillDiscVal', 'posServiceCharge', 'posSplitCash', 'posSplitUpi', 'posSplitBank'].forEach(id => { if (document.getElementById(id)) document.getElementById(id).value = 0; });
+      ['posBillDiscVal', 'posServiceCharge', 'posSplitCash', 'posSplitUpi', 'posSplitCard', 'posSplitBank'].forEach(id => { if (document.getElementById(id)) document.getElementById(id).value = 0; });
       ['posCustName', 'posCustPhone', 'posCustAddress', 'posCustGstin', 'posSaleNotes'].forEach(id => { if (document.getElementById(id)) document.getElementById(id).value = ''; });
       document.getElementById('posPaymentMode').value = 'cash';
       renderSalesView();

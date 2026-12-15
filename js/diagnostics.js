@@ -1,10 +1,11 @@
 /* ==========================================================================
-   JOY STOCK MANAGER V4 — System Diagnostics, Integrity Check & Health Monitor
+   JOY STOCK MANAGER V5 — System Diagnostics: DB, Storage, Backup, Crypto & Perms
    ========================================================================== */
 (function (global) {
   'use strict';
 
   const S = global.JoyState || require('./db.js');
+  const C = global.JoyCrypto || (typeof require !== 'undefined' ? require('./crypto.js') : null);
 
   async function runDiagnosticsReport() {
     const issues = [];
@@ -36,17 +37,31 @@
     if (dupInvoices.length) issues.push(`Duplicate invoice numbers: ${dupInvoices.join(', ')}`);
     checks.push({ name: 'Unique Invoice Numbers', ok: dupInvoices.length === 0, detail: dupInvoices.length ? `${dupInvoices.length} duplicates` : `${S.state.sales.length} unique bills` });
 
-    // 3. Duplicate Barcode Check
+    // 3. Duplicate Barcode & SKU Check (Primary + Alternate + Variant)
     const bcMap = new Map();
     const dupBarcodes = [];
     S.state.items.forEach(x => {
-      const bc = String(x.barcode || '').trim().toLowerCase();
-      if (!bc) return;
-      if (bcMap.has(bc)) dupBarcodes.push(`${x.barcode} (${bcMap.get(bc)} & ${x.name})`);
-      else bcMap.set(bc, x.name);
+      const codes = S.getItemAllBarcodes(x);
+      codes.forEach(rawBc => {
+        const bc = rawBc.trim().toLowerCase();
+        if (!bc) return;
+        if (bcMap.has(bc) && bcMap.get(bc) !== x.id) dupBarcodes.push(`${rawBc} (${x.name})`);
+        else bcMap.set(bc, x.id);
+      });
     });
     if (dupBarcodes.length) issues.push(`Duplicate barcodes: ${dupBarcodes.join('; ')}`);
-    checks.push({ name: 'Unique Product Barcodes', ok: dupBarcodes.length === 0, detail: dupBarcodes.length ? `${dupBarcodes.length} conflicts` : 'No barcode collisions' });
+    checks.push({ name: 'Unique Product Barcodes (Incl. Alt)', ok: dupBarcodes.length === 0, detail: dupBarcodes.length ? `${dupBarcodes.length} conflicts` : 'No barcode collisions' });
+
+    const skuMap = new Map();
+    const dupSkus = [];
+    S.state.items.forEach(x => {
+      const sku = String(x.sku || '').trim().toLowerCase();
+      if (!sku) return;
+      if (skuMap.has(sku)) dupSkus.push(`${x.sku} (${x.name})`);
+      else skuMap.set(sku, x.id);
+    });
+    if (dupSkus.length) issues.push(`Duplicate SKUs: ${dupSkus.join('; ')}`);
+    checks.push({ name: 'Unique Product SKUs', ok: dupSkus.length === 0, detail: dupSkus.length ? `${dupSkus.length} duplicate SKUs` : 'All SKUs unique' });
 
     // 4. Negative Stock or Corrupt Record Check
     const invalidProducts = S.state.items.filter(x => !x.name || S.num(x.quantity, -1) < 0 || S.num(x.buyPrice, -1) < 0 || S.num(x.sellPrice, -1) < 0);
@@ -67,7 +82,8 @@
 
     // 6. Backup Health
     const hasBackup = backupCount > 0 || Boolean(S.state.backupMeta.lastBackupAt);
-    checks.push({ name: 'Backup Protection Status', ok: hasBackup, detail: `${backupCount} verified local snapshot(s)` });
+    const hasFailure = Boolean(S.state.backupMeta.lastFailure);
+    checks.push({ name: 'Backup Health & Retention', ok: hasBackup && !hasFailure, detail: hasFailure ? S.state.backupMeta.lastFailure : `${backupCount} verified local snapshot(s)` });
 
     // 7. Storage Usage Estimate
     let storageDetail = 'Unavailable';
@@ -81,9 +97,41 @@
     }
     checks.push({ name: 'Device Storage Quota', ok: true, detail: storageDetail });
 
-    // 8. Offline Capability Test
+    // 8. Live AES-256-GCM Encryption & Keystore Self-Test
+    let cryptoOk = false;
+    let cryptoDetail = 'WebCrypto unavailable';
+    try {
+      if (C) {
+        const testEnc = await C.encryptJsonAesGcm({ ping: 'v5' }, 'DiagTestPass123!');
+        const testDec = await C.decryptJsonAesGcm(testEnc, 'DiagTestPass123!');
+        cryptoOk = testDec?.ping === 'v5';
+        const ksAvail = typeof window !== 'undefined' && Boolean(window.JoyAndroid?.getOrCreateBackupKey);
+        cryptoDetail = cryptoOk ? `AES-256-GCM + SHA-256 verified${ksAvail ? ' · Android Keystore active' : ''}` : 'Round-trip mismatch';
+      }
+    } catch (e) {
+      cryptoDetail = 'Encryption test failed: ' + e.message;
+      issues.push(cryptoDetail);
+    }
+    checks.push({ name: 'AES-256-GCM Encryption Check', ok: cryptoOk, detail: cryptoDetail });
+
+    // 9. Permissions & RBAC Status Check
+    let camPerm = 'prompt/unknown', notifPerm = 'n/a';
+    if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+      try { camPerm = (await navigator.permissions.query({ name: 'camera' })).state; } catch {}
+      try { notifPerm = (await navigator.permissions.query({ name: 'notifications' })).state; } catch {}
+    }
+    const activeU = S.getActiveUser();
+    const bioOk = typeof window !== 'undefined' && Boolean(window.JoyAndroid?.isBiometricAvailable?.());
+    checks.push({
+      name: 'Device & Role Permissions',
+      ok: camPerm !== 'denied',
+      detail: `Camera: ${camPerm} · Notifications: ${notifPerm} · Biometric: ${bioOk ? 'Enrolled' : 'N/A'} · Role: ${activeU.role.toUpperCase()}`
+    });
+
+    // 10. Offline Capability Test
     const offlineCapable = typeof indexedDB !== 'undefined' && (typeof window === 'undefined' || Boolean(window.crypto?.subtle));
-    checks.push({ name: 'Offline & AES-256-GCM Engine', ok: offlineCapable, detail: offlineCapable ? 'Ready offline' : 'Partial WebCrypto support' });
+    const netLabel = typeof navigator !== 'undefined' && navigator.onLine === false ? 'Offline mode active' : 'Online (Offline-ready)';
+    checks.push({ name: 'Offline Operation Readiness', ok: offlineCapable, detail: `${netLabel} · IndexedDB + WebCrypto ready` });
 
     return {
       healthy: issues.length === 0,
@@ -91,7 +139,7 @@
       checks,
       migrations: S.state.migrationHistory,
       errors: S.state.diagnosticsErrors,
-      version: '4.0'
+      version: '5.0'
     };
   }
 

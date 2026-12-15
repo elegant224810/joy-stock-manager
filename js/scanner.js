@@ -321,13 +321,20 @@
     const useBtn = document.getElementById('useBarcode');
     if (useBtn) useBtn.disabled = false;
 
-    if (scanMode === 'form') {
+    if (scanMode === 'form' || scanMode === 'alt-form') {
       stopCam();
-      const bcInput = document.getElementById('barcode');
-      if (bcInput) bcInput.value = clean;
-      if (global.JoyApp) global.JoyApp.navigate('add');
-      bcInput?.focus();
-      S.toast('Barcode filled in product form');
+      if (scanMode === 'alt-form') {
+        global.JoyApp?.addAlternateBarcodeFromScan?.(clean);
+      } else {
+        const bcInput = document.getElementById('barcode');
+        if (bcInput) {
+          bcInput.value = clean;
+          bcInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (global.JoyApp) global.JoyApp.navigate('add');
+        bcInput?.focus();
+        S.toast('Barcode filled & validated in product form');
+      }
       return;
     }
 

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JOY STOCK MANAGER V4 — Transactional IndexedDB Store, Migration & Audit Engine
+   JOY STOCK MANAGER V5 — Transactional IndexedDB Store, Migration & Audit Engine
    ========================================================================== */
 (function (global) {
   'use strict';
@@ -86,6 +86,9 @@
     autoSyncEnabled: false,
     locations: ['Main Store'],
     customCategories: [],
+    categoryMeta: {}, // { [catName]: { subcategories: [], defaultGstRate: 18, defaultHsn: '' } }
+    backupSchedule: 'daily', // 'daily' | 'weekly' | 'on_change'
+    rolePermissions: null,
     dashboardWidgets: {
       todayPulse: true,
       valuation: true,
@@ -133,7 +136,22 @@
     return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
   }
 
+  const DEFAULT_HSN_CODES = [
+    { code: '8418', type: 'HSN', description: 'Refrigerators, Freezers & Cooling Equipment', gstRate: 18 },
+    { code: '8415', type: 'HSN', description: 'Air Conditioning Machines', gstRate: 28 },
+    { code: '8479', type: 'HSN', description: 'Air Coolers & Domestic Appliances', gstRate: 18 },
+    { code: '8516', type: 'HSN', description: 'Water Heaters, Electric Irons & Kettles', gstRate: 18 },
+    { code: '8450', type: 'HSN', description: 'Washing Machines', gstRate: 18 },
+    { code: '8528', type: 'HSN', description: 'TVs, Monitors & Projectors', gstRate: 18 },
+    { code: '8471', type: 'HSN', description: 'Computers, Printers & Peripherals', gstRate: 18 },
+    { code: '8544', type: 'HSN', description: 'Insulated Wires, Cables & Connectors', gstRate: 18 },
+    { code: '8504', type: 'HSN', description: 'Transformers, Inverters & Chargers', gstRate: 18 },
+    { code: '8507', type: 'HSN', description: 'Electric Batteries & Accumulators', gstRate: 28 },
+    { code: '9987', type: 'SAC', description: 'Installation, Maintenance & Repair Services', gstRate: 18 }
+  ];
+
   function round2(n) { return Math.round((Number(n) + Number.EPSILON) * 100) / 100; }
+  function round3(n) { return Math.round((Number(n) + Number.EPSILON) * 1000) / 1000; }
   function num(n, fallback = 0) { const v = Number(n); return Number.isFinite(v) ? v : fallback; }
   function esc(s) { return C ? C.esc(s) : String(s ?? ''); }
 
@@ -278,6 +296,8 @@
     syncQueue: [],
     heldBills: [],
     stockTakes: [],
+    reconciliations: [],
+    hsnCodes: JSON.parse(JSON.stringify(DEFAULT_HSN_CODES)),
     users: JSON.parse(JSON.stringify(DEFAULT_USERS)),
     fyClosings: [],
     settings: JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
@@ -306,47 +326,143 @@
   };
 
   /* ---------- NORMALIZERS ---------- */
+  function cleanStringArray(arr, maxItemLen = 64, maxCount = 20) {
+    if (typeof arr === 'string') {
+      arr = arr.split(/[,;\n]/).map(s => s.trim()).filter(Boolean);
+    }
+    if (!Array.isArray(arr)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of arr) {
+      const val = C ? C.sanitizeText(raw, maxItemLen) : String(raw || '').trim().slice(0, maxItemLen);
+      if (!val) continue;
+      const key = val.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(val);
+      if (out.length >= maxCount) break;
+    }
+    return out;
+  }
+
   function normalizeItem(raw) {
-    const qty = Math.max(0, num(raw.quantity, 0));
+    const qty = Math.max(0, round3(num(raw.quantity, 0)));
     const locs = (raw.locations && typeof raw.locations === 'object') ? { ...raw.locations } : { 'Main Store': qty };
+    const gstRate = raw.gstRate === '' || raw.gstRate === undefined ? 18 : Math.max(0, num(raw.gstRate, 18));
+    const purchaseGstRate = raw.purchaseGstRate === '' || raw.purchaseGstRate === undefined ? gstRate : Math.max(0, num(raw.purchaseGstRate, gstRate));
+    const status = raw.status === 'inactive' ? 'inactive' : raw.status === 'draft' ? 'draft' : 'active';
+    const altBarcodes = cleanStringArray(raw.alternateBarcodes, 64, 15)
+      .filter(b => b.toLowerCase() !== String(raw.barcode || '').trim().toLowerCase());
+    const gallery = Array.isArray(raw.gallery)
+      ? raw.gallery.map(u => C ? C.sanitizeImageUrl(u) : u).filter(Boolean).slice(0, 6)
+      : [];
+    const primaryImg = C ? C.sanitizeImageUrl(raw.image || '') : (raw.image || '');
+    const mergedGallery = primaryImg && !gallery.includes(primaryImg) ? [primaryImg, ...gallery].slice(0, 6) : gallery;
+
+    const batches = Array.isArray(raw.batches) ? raw.batches.map(b => ({
+      id: b.id || uid(),
+      batchNo: C ? C.sanitizeText(b.batchNo || '', 40) : String(b.batchNo || '').trim(),
+      quantity: Math.max(0, round3(num(b.quantity, 0))),
+      buyPrice: Math.max(0, round2(num(b.buyPrice, num(raw.buyPrice, 0)))),
+      purchaseDate: b.purchaseDate ? String(b.purchaseDate).slice(0, 10) : '',
+      expiryDate: b.expiryDate ? String(b.expiryDate).slice(0, 10) : '',
+      location: C ? C.sanitizeText(b.location || 'Main Store', 40) : String(b.location || 'Main Store'),
+      notes: C ? C.sanitizeText(b.notes || '', 150) : String(b.notes || '')
+    })).filter(b => b.batchNo || b.quantity > 0 || b.expiryDate) : [];
+
+    const variants = Array.isArray(raw.variants) ? raw.variants.map(v => ({
+      id: v.id || uid(),
+      name: C ? C.sanitizeText(v.name || '', 80) : String(v.name || ''),
+      size: C ? C.sanitizeText(v.size || '', 30) : String(v.size || ''),
+      color: C ? C.sanitizeText(v.color || '', 30) : String(v.color || ''),
+      model: C ? C.sanitizeText(v.model || '', 40) : String(v.model || ''),
+      sku: C ? C.sanitizeText(v.sku || '', 48) : String(v.sku || ''),
+      barcode: C ? C.sanitizeText(v.barcode || '', 64) : String(v.barcode || ''),
+      buyPrice: Math.max(0, round2(num(v.buyPrice, num(raw.buyPrice, 0)))),
+      sellPrice: Math.max(0, round2(num(v.sellPrice, num(raw.sellPrice, 0)))),
+      mrp: v.mrp === '' || v.mrp === undefined ? '' : Math.max(0, round2(num(v.mrp, 0))),
+      quantity: Math.max(0, round3(num(v.quantity, 0)))
+    })) : [];
+
+    const serialNumbers = Array.isArray(raw.serialNumbers) ? raw.serialNumbers.map(s => {
+      if (typeof s === 'string') return { id: uid(), serial: s.trim(), batchNo: '', status: 'in_stock', notes: '' };
+      return {
+        id: s.id || uid(),
+        serial: C ? C.sanitizeText(s.serial || '', 64) : String(s.serial || '').trim(),
+        batchNo: C ? C.sanitizeText(s.batchNo || '', 40) : String(s.batchNo || '').trim(),
+        status: ['in_stock', 'sold', 'service'].includes(s.status) ? s.status : 'in_stock',
+        notes: C ? C.sanitizeText(s.notes || '', 160) : String(s.notes || '').trim()
+      };
+    }).filter(s => s.serial) : [];
+
     return {
       id: raw.id || uid(),
       name: C ? C.sanitizeText(raw.name || 'Unnamed Product', 120) : String(raw.name || 'Unnamed Product').trim(),
       sku: C ? C.sanitizeText(raw.sku || genSKU(raw.name), 48) : String(raw.sku || genSKU(raw.name)).trim(),
       barcode: C ? C.sanitizeText(raw.barcode || '', 64) : String(raw.barcode || '').trim(),
+      alternateBarcodes: altBarcodes,
       category: C ? C.sanitizeText(raw.category || '', 60) : String(raw.category || '').trim(),
+      subcategory: C ? C.sanitizeText(raw.subcategory || '', 60) : String(raw.subcategory || '').trim(),
       brand: C ? C.sanitizeText(raw.brand || '', 60) : String(raw.brand || '').trim(),
+      modelNumber: C ? C.sanitizeText(raw.modelNumber || '', 60) : String(raw.modelNumber || '').trim(),
+      partNumber: C ? C.sanitizeText(raw.partNumber || '', 60) : String(raw.partNumber || '').trim(),
+      productType: raw.productType === 'service' ? 'service' : 'goods',
+      tags: cleanStringArray(raw.tags, 32, 15),
+      supplierId: raw.supplierId || '',
       supplier: C ? C.sanitizeText(raw.supplier || '', 80) : String(raw.supplier || '').trim(),
       description: C ? C.sanitizeText(raw.description || '', 500) : String(raw.description || '').trim(),
+      notes: C ? C.sanitizeText(raw.notes || '', 500) : String(raw.notes || '').trim(),
       hsn: C ? C.sanitizeText(raw.hsn || '', 16) : String(raw.hsn || '').trim(),
-      gstRate: raw.gstRate === '' || raw.gstRate === undefined ? 18 : Math.max(0, num(raw.gstRate, 18)),
-      mrp: raw.mrp === '' || raw.mrp === undefined ? '' : Math.max(0, num(raw.mrp, 0)),
-      buyPrice: Math.max(0, num(raw.buyPrice, 0)),
-      sellPrice: Math.max(0, num(raw.sellPrice, 0)),
-      marketPrice: raw.marketPrice === '' || raw.marketPrice === undefined ? '' : Math.max(0, num(raw.marketPrice, 0)),
+      gstRate,
+      purchaseGstRate,
+      gstInclusive: Boolean(raw.gstInclusive),
+      itcEligible: raw.itcEligible !== undefined ? Boolean(raw.itcEligible) : true,
+      mrp: raw.mrp === '' || raw.mrp === undefined ? '' : Math.max(0, round2(num(raw.mrp, 0))),
+      buyPrice: Math.max(0, round2(num(raw.buyPrice, 0))),
+      purchaseDiscount: Math.max(0, round2(num(raw.purchaseDiscount, 0))),
+      purchaseDiscountType: raw.purchaseDiscountType === 'pct' ? 'pct' : 'flat',
+      purchaseExtraExpense: Math.max(0, round2(num(raw.purchaseExtraExpense, 0))),
+      sellPrice: Math.max(0, round2(num(raw.sellPrice, 0))),
+      minSellPrice: raw.minSellPrice === '' || raw.minSellPrice === undefined ? '' : Math.max(0, round2(num(raw.minSellPrice, 0))),
+      wholesalePrice: raw.wholesalePrice === '' || raw.wholesalePrice === undefined ? '' : Math.max(0, round2(num(raw.wholesalePrice, 0))),
+      dealerPrice: raw.dealerPrice === '' || raw.dealerPrice === undefined ? '' : Math.max(0, round2(num(raw.dealerPrice, 0))),
+      marketPrice: raw.marketPrice === '' || raw.marketPrice === undefined ? '' : Math.max(0, round2(num(raw.marketPrice, 0))),
       quantity: qty,
-      minStock: raw.minStock === '' || raw.minStock === undefined ? state.settings.defaultLowStock : Math.max(0, num(raw.minStock, 5)),
-      maxStock: raw.maxStock === '' || raw.maxStock === undefined ? 0 : Math.max(0, num(raw.maxStock, 0)),
-      reorderPoint: raw.reorderPoint === '' || raw.reorderPoint === undefined ? Math.max(0, num(raw.minStock, 5)) : Math.max(0, num(raw.reorderPoint, 5)),
+      minStock: raw.minStock === '' || raw.minStock === undefined ? state.settings.defaultLowStock : Math.max(0, round3(num(raw.minStock, 5))),
+      maxStock: raw.maxStock === '' || raw.maxStock === undefined ? 0 : Math.max(0, round3(num(raw.maxStock, 0))),
+      reorderPoint: raw.reorderPoint === '' || raw.reorderPoint === undefined ? Math.max(0, round3(num(raw.minStock, 5))) : Math.max(0, round3(num(raw.reorderPoint, 5))),
       unit: C ? C.sanitizeText(raw.unit || 'pcs', 20) || 'pcs' : String(raw.unit || 'pcs').trim() || 'pcs',
       batchNo: C ? C.sanitizeText(raw.batchNo || '', 40) : String(raw.batchNo || '').trim(),
-      expiryDate: raw.expiryDate || '',
-      variants: Array.isArray(raw.variants) ? raw.variants : [],
+      expiryDate: raw.expiryDate ? String(raw.expiryDate).slice(0, 10) : '',
+      hasExpiry: Boolean(raw.hasExpiry || raw.expiryDate || batches.some(b => b.expiryDate)),
+      batches,
+      variants,
+      serialNumbers,
       isBundle: Boolean(raw.isBundle),
       bundleItems: Array.isArray(raw.bundleItems) ? raw.bundleItems : [],
       trackWarranty: Boolean(raw.trackWarranty),
       warrantyMonths: Math.max(0, num(raw.warrantyMonths, 0)),
-      purchaseDate: raw.purchaseDate || todayISO(),
-      status: raw.status === 'inactive' ? 'inactive' : 'active',
+      warrantyNotes: C ? C.sanitizeText(raw.warrantyNotes || '', 240) : String(raw.warrantyNotes || '').trim(),
+      // Strictly preserve stored purchaseDate; never replace missing/older dates with todayISO()
+      purchaseDate: raw.purchaseDate ? String(raw.purchaseDate).slice(0, 10) : '',
+      status,
       locations: locs,
-      image: C ? C.sanitizeImageUrl(raw.image || '') : (raw.image || ''),
-      gallery: Array.isArray(raw.gallery) ? raw.gallery.map(u => C ? C.sanitizeImageUrl(u) : u).filter(Boolean).slice(0, 5) : [],
+      image: primaryImg || mergedGallery[0] || '',
+      gallery: mergedGallery,
       createdAt: raw.createdAt || new Date().toISOString(),
       updatedAt: raw.updatedAt || new Date().toISOString(),
       lastSoldAt: raw.lastSoldAt || '',
       priceHistory: Array.isArray(raw.priceHistory) ? raw.priceHistory : [],
       stockHistory: Array.isArray(raw.stockHistory) ? raw.stockHistory : []
     };
+  }
+
+  function effectiveBuyCost(item) {
+    const base = Math.max(0, num(item?.buyPrice, 0));
+    const discVal = Math.max(0, num(item?.purchaseDiscount, 0));
+    const discAmt = item?.purchaseDiscountType === 'pct' ? round2(base * Math.min(100, discVal) / 100) : round2(Math.min(base, discVal));
+    const extra = Math.max(0, num(item?.purchaseExtraExpense, 0));
+    return round2(Math.max(0, base - discAmt + extra));
   }
 
   /* ---------- INDEXEDDB WRAPPER ---------- */
@@ -474,13 +590,15 @@
       delete cleanSettings.googleClientSecret;
       delete cleanSettings.aiApiKey;
 
-      metaStore.put({ key: 'schemaVersion', value: 4 });
+      metaStore.put({ key: 'schemaVersion', value: 5 });
       metaStore.put({ key: 'settings', value: cleanSettings });
       metaStore.put({ key: 'security', value: state.security });
       metaStore.put({ key: 'backupMeta', value: state.backupMeta });
       metaStore.put({ key: 'purchaseOrders', value: state.purchaseOrders });
       metaStore.put({ key: 'heldBills', value: state.heldBills });
       metaStore.put({ key: 'stockTakes', value: state.stockTakes });
+      metaStore.put({ key: 'reconciliations', value: state.reconciliations });
+      metaStore.put({ key: 'hsnCodes', value: state.hsnCodes });
       metaStore.put({ key: 'syncQueue', value: state.syncQueue });
       metaStore.put({ key: 'fyClosings', value: state.fyClosings });
       metaStore.put({ key: 'migrationHistory', value: state.migrationHistory });
@@ -773,6 +891,8 @@
     state.purchaseOrders = Array.isArray(metaMap.get('purchaseOrders')) ? metaMap.get('purchaseOrders') : [];
     state.heldBills = Array.isArray(metaMap.get('heldBills')) ? metaMap.get('heldBills') : [];
     state.stockTakes = Array.isArray(metaMap.get('stockTakes')) ? metaMap.get('stockTakes') : [];
+    state.reconciliations = Array.isArray(metaMap.get('reconciliations')) ? metaMap.get('reconciliations') : [];
+    state.hsnCodes = Array.isArray(metaMap.get('hsnCodes')) && metaMap.get('hsnCodes').length ? metaMap.get('hsnCodes') : JSON.parse(JSON.stringify(DEFAULT_HSN_CODES));
     state.syncQueue = Array.isArray(metaMap.get('syncQueue')) ? metaMap.get('syncQueue') : [];
     state.fyClosings = Array.isArray(metaMap.get('fyClosings')) ? metaMap.get('fyClosings') : [];
     state.migrationHistory = Array.isArray(metaMap.get('migrationHistory')) ? metaMap.get('migrationHistory') : [];
@@ -838,7 +958,26 @@
 
   function getAllCategories() {
     const set = new Set((state.settings.customCategories || []).filter(Boolean));
+    Object.keys(state.settings.categoryMeta || {}).forEach(c => { if (c) set.add(c); });
     state.items.forEach(x => { if (x.category) set.add(x.category.trim()); });
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }
+
+  function getCategoryMeta(cat) {
+    const key = String(cat || '').trim();
+    const meta = (state.settings.categoryMeta && state.settings.categoryMeta[key]) || {};
+    const itemSubs = state.items.filter(x => (x.category || '').trim() === key && x.subcategory).map(x => x.subcategory.trim());
+    const subs = [...new Set([...(meta.subcategories || []), ...itemSubs])].sort((a, b) => a.localeCompare(b));
+    return {
+      subcategories: subs,
+      defaultGstRate: meta.defaultGstRate !== undefined && meta.defaultGstRate !== '' ? num(meta.defaultGstRate, 18) : 18,
+      defaultHsn: meta.defaultHsn || ''
+    };
+  }
+
+  function getAllTags() {
+    const set = new Set();
+    state.items.forEach(x => (x.tags || []).forEach(t => { if (t) set.add(t.trim()); }));
     return [...set].sort((a, b) => a.localeCompare(b));
   }
 
@@ -860,14 +999,47 @@
     return [...set];
   }
 
+  function getItemAllBarcodes(item) {
+    if (!item) return [];
+    const list = [];
+    if (item.barcode) list.push(String(item.barcode).trim());
+    (item.alternateBarcodes || []).forEach(b => { if (b) list.push(String(b).trim()); });
+    (item.variants || []).forEach(v => { if (v.barcode) list.push(String(v.barcode).trim()); });
+    return [...new Set(list.filter(Boolean))];
+  }
+
   function findByBarcodeOrSku(code) {
     const clean = String(code || '').trim().toLowerCase();
     if (!clean) return null;
     return (
-      state.items.find(x => String(x.barcode || '').trim().toLowerCase() === clean) ||
+      state.items.find(x => getItemAllBarcodes(x).some(b => b.toLowerCase() === clean)) ||
       state.items.find(x => String(x.sku || '').trim().toLowerCase() === clean) ||
+      state.items.find(x => (x.variants || []).some(v => String(v.sku || '').trim().toLowerCase() === clean)) ||
       null
     );
+  }
+
+  function findDuplicateItems({ id = '', name = '', sku = '', barcode = '', alternateBarcodes = [] } = {}) {
+    const cName = String(name || '').trim().toLowerCase();
+    const cSku = String(sku || '').trim().toLowerCase();
+    const checkCodes = new Set([barcode, ...(alternateBarcodes || [])].map(s => String(s || '').trim().toLowerCase()).filter(Boolean));
+    const skuMatches = [];
+    const barcodeMatches = [];
+    const nameMatches = [];
+
+    for (const x of state.items) {
+      if (id && x.id === id) continue;
+      if (cSku && String(x.sku || '').trim().toLowerCase() === cSku) skuMatches.push(x);
+      const itemCodes = getItemAllBarcodes(x).map(b => b.toLowerCase());
+      for (const code of checkCodes) {
+        if (itemCodes.includes(code)) { barcodeMatches.push({ item: x, code }); break; }
+      }
+      const xName = String(x.name || '').trim().toLowerCase();
+      if (cName.length >= 4 && xName && (xName === cName || xName.includes(cName) || cName.includes(xName))) {
+        nameMatches.push(x);
+      }
+    }
+    return { skuMatches, barcodeMatches, nameMatches };
   }
 
   function recordStockMovement({ item, type, delta, before, after, location = 'Main Store', fromLocation = '', toLocation = '', reason = '', note = '' }) {
@@ -974,11 +1146,13 @@
     DB_NAME,
     STORES,
     DEFAULT_SETTINGS,
+    DEFAULT_HSN_CODES,
     VALID_THEMES,
     DEFAULT_USERS,
     state,
     uid,
     round2,
+    round3,
     num,
     esc,
     cash,
@@ -994,7 +1168,9 @@
     toast,
     askConfirm,
     askPrompt,
+    cleanStringArray,
     normalizeItem,
+    effectiveBuyCost,
     openDatabase,
     idbGetAll,
     idbPutRecord,
@@ -1009,10 +1185,14 @@
     hasPermission,
     minThreshold,
     getAllCategories,
+    getCategoryMeta,
+    getAllTags,
     getAllBrands,
     getAllSupplierNames,
     getAllUnits,
+    getItemAllBarcodes,
     findByBarcodeOrSku,
+    findDuplicateItems,
     recordStockMovement,
     recordPriceChange,
     isDateInClosedFY

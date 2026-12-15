@@ -2,6 +2,9 @@ package com.joystock.manager;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
@@ -42,6 +45,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.biometric.BiometricManager;
 import androidx.biometric.BiometricPrompt;
 import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewAssetLoader;
@@ -380,6 +384,9 @@ public class MainActivity extends AppCompatActivity {
                 if (wantsJsonOrCsv) {
                     intent.setType("*/*");
                     intent.removeExtra(Intent.EXTRA_MIME_TYPES);
+                }
+                if (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 }
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 try {
@@ -784,7 +791,31 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public String getAppVersion() {
-            return isCallerTrusted() ? "4.0" : "";
+            return isCallerTrusted() ? "5.0" : "";
+        }
+
+        @JavascriptInterface
+        public void notifyBackupFailure(String title, String message) {
+            if (!isCallerTrusted()) return;
+            try {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm == null) return;
+                String channelId = "joy_stock_alerts";
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    nm.createNotificationChannel(new NotificationChannel(channelId, "JOY STOCK Backup & Alerts", NotificationManager.IMPORTANCE_DEFAULT));
+                }
+                Intent launch = new Intent(MainActivity.this, MainActivity.class);
+                launch.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE : PendingIntent.FLAG_UPDATE_CURRENT;
+                PendingIntent pi = PendingIntent.getActivity(MainActivity.this, 102, launch, flags);
+                NotificationCompat.Builder b = new NotificationCompat.Builder(MainActivity.this, channelId)
+                    .setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle(title != null && !title.isEmpty() ? title : "JOY STOCK Backup Alert")
+                    .setContentText(message != null ? message : "Automatic backup failed.")
+                    .setAutoCancel(true)
+                    .setContentIntent(pi);
+                nm.notify(4002, b.build());
+            } catch (Exception ignored) {}
         }
 
         @JavascriptInterface
