@@ -309,13 +309,26 @@
     if (txEl) {
       const comb = [
         ...S.state.sales.slice(0, 5).map(s => ({ k: 's', ts: s.createdAt || s.date, title: `${s.invoiceNo} · ${s.customerName}`, sub: `Bill · ${s.date}`, amt: s.grandTotal, id: s.id })),
-        ...S.state.purchases.slice(0, 5).map(p => ({ k: 'p', ts: p.createdAt || p.date, title: `${p.invoiceNo} · ${p.supplier}`, sub: `Purchase · ${p.date}`, amt: p.total })),
-        ...S.state.salesReturns.slice(0, 4).map(r => ({ k: 'r', ts: r.createdAt || r.date, title: `${r.returnNo} · ${r.customerName}`, sub: `Return (${r.invoiceNo}) · ${r.date}`, amt: r.totalRefund }))
+        ...S.state.purchases.slice(0, 5).map(p => ({ k: 'p', ts: p.createdAt || p.date, title: `${p.invoiceNo} · ${p.supplier}`, sub: `Purchase · ${p.date}`, amt: p.total, id: p.id })),
+        ...S.state.salesReturns.slice(0, 4).map(r => ({ k: 'r', ts: r.createdAt || r.date, title: `${r.returnNo} · ${r.customerName}`, sub: `Return (${r.invoiceNo}) · ${r.date}`, amt: r.totalRefund, id: r.id }))
       ].sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || ''))).slice(0, 8);
       txEl.innerHTML = comb.length
-        ? comb.map(t => `<div class="tx-item" ${t.k === 's' ? `data-dinv="${t.id}"` : ''}><div><b>${S.esc(t.title)}</b><div class="hint">${S.esc(t.sub)}</div></div><span class="badge ${t.k === 's' ? 'ok' : t.k === 'r' ? 'low' : 'code'}">${t.k === 's' ? '+' : '-'}${S.cash(t.amt)}</span></div>`).join('')
+        ? comb.map(t => `<div class="tx-item" ${t.k === 's' ? `data-dinv="${t.id}"` : t.k === 'p' ? `data-dpur="${t.id}"` : 'style="cursor:default"'}><div><b>${S.esc(t.title)}</b><div class="hint">${S.esc(t.sub)}</div></div><div style="display:flex;align-items:center;gap:6px;flex:0 0 auto"><span class="badge ${t.k === 's' ? 'ok' : t.k === 'r' ? 'low' : 'code'}">${t.k === 's' ? '+' : '-'}${S.cash(t.amt)}</span><button type="button" class="danger-soft btn-xs" data-del-tx="${t.k}:${S.esc(t.id)}" title="Delete transaction">✕</button></div></div>`).join('')
         : '<p class="hint">No recent bills, purchases or returns.</p>';
-      txEl.querySelectorAll('[data-dinv]').forEach(el => el.onclick = () => global.JoyBilling?.openInvoiceModal(el.dataset.dinv));
+      txEl.querySelectorAll('[data-dinv]').forEach(el => el.onclick = e => { if (!e.target.closest('[data-del-tx]')) global.JoyBilling?.openInvoiceModal(el.dataset.dinv); });
+      txEl.querySelectorAll('[data-dpur]').forEach(el => el.onclick = e => { if (!e.target.closest('[data-del-tx]')) global.JoyInventory?.openPurchaseDetail?.(el.dataset.dpur); });
+      txEl.querySelectorAll('[data-del-tx]').forEach(btn => btn.onclick = async e => {
+        e.stopPropagation();
+        const [kind, id] = btn.dataset.delTx.split(':');
+        const label = kind === 's' ? 'Bill' : kind === 'p' ? 'Purchase' : 'Sales Return';
+        if (!await S.askConfirm(`Delete ${label}`, `Remove this ${label.toLowerCase()} from recent transactions? Associated stock & balance changes will be reversed.`, 'Delete')) return;
+        let res = { ok: false, error: 'Action unavailable' };
+        if (kind === 's') res = global.JoyBilling?.deleteSaleRecord?.(id) || res;
+        else if (kind === 'p') res = global.JoyInventory?.deletePurchaseRecord?.(id) || res;
+        else if (kind === 'r') res = global.JoyBilling?.deleteSalesReturnRecord?.(id) || res;
+        if (!res.ok) return S.toast(res.error, true);
+        S.toast(`${label} deleted`);
+      });
     }
   }
 

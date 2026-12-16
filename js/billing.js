@@ -560,6 +560,86 @@
     return { ok: true, retRecord };
   }
 
+  function deleteSaleRecord(saleId) {
+    if (!S.hasPermission('cancelBills')) return { ok: false, error: 'Permission denied: Owner/Manager required to delete bills.' };
+    const sale = S.state.sales.find(s => s.id === saleId);
+    if (!sale) return { ok: false, error: 'Bill not found' };
+    if (S.isDateInClosedFY(sale.date)) return { ok: false, error: 'Cannot delete bill in a closed financial year.' };
+
+    if (sale.status !== 'cancelled') {
+      (sale.items || []).forEach(line => {
+        const remQty = Math.max(0, S.round3(S.num(line.qty, 0) - S.num(line.returnedQty, 0)));
+        if (remQty <= 0) return;
+        const item = S.state.items.find(x => x.id === line.itemId);
+        if (item && item.productType !== 'service') {
+          const before = S.num(item.quantity, 0);
+          item.quantity = S.round3(before + remQty);
+          item.locations = item.locations || { 'Main Store': before };
+          item.locations['Main Store'] = S.round3(S.num(item.locations['Main Store'], before) + remQty);
+          S.recordStockMovement({ item, type: 'returned', delta: remQty, before, after: item.quantity, reason: `Deleted ${sale.invoiceNo}` });
+        }
+      });
+    }
+
+    if (sale.customerId) {
+      const cust = S.state.credits.find(c => c.id === sale.customerId);
+      if (cust && Array.isArray(cust.ledger)) {
+        cust.ledger = cust.ledger.filter(l => l.saleId !== sale.id);
+      }
+    }
+    S.state.warranties = S.state.warranties.filter(w => w.saleId !== sale.id);
+    S.state.cashbook = S.state.cashbook.filter(cb => cb.linkedId !== sale.id);
+    S.state.sales = S.state.sales.filter(s => s.id !== sale.id);
+
+    S.logAudit({ category: 'sales', action: 'BILL_DELETED', detail: `${sale.invoiceNo} (${S.cash(sale.grandTotal)})`, targetId: sale.id, severity: 'warn' });
+    S.persistAll(true);
+    return { ok: true };
+  }
+
+  function deleteSalesReturnRecord(returnId) {
+    if (!S.hasPermission('approveRefund')) return { ok: false, error: 'Permission denied: Owner/Manager approval required.' };
+    const ret = S.state.salesReturns.find(r => r.id === returnId);
+    if (!ret) return { ok: false, error: 'Return record not found' };
+    if (S.isDateInClosedFY(ret.date)) return { ok: false, error: 'Cannot delete return in a closed financial year.' };
+
+    const sale = S.state.sales.find(s => s.id === ret.saleId);
+    (ret.items || []).forEach(ri => {
+      const qty = S.num(ri.qty, 0);
+      if (qty <= 0) return;
+      const item = S.state.items.find(x => x.id === ri.itemId);
+      if (item && item.productType !== 'service') {
+        const before = S.num(item.quantity, 0);
+        item.quantity = Math.max(0, S.round3(before - qty));
+        item.locations = item.locations || { 'Main Store': before };
+        item.locations['Main Store'] = Math.max(0, S.round3(S.num(item.locations['Main Store'], before) - qty));
+        S.recordStockMovement({ item, type: 'out', delta: -qty, before, after: item.quantity, reason: `Deleted Return ${ret.returnNo}` });
+      }
+      if (sale && Array.isArray(sale.items)) {
+        const line = sale.items.find(l => l.itemId === ri.itemId);
+        if (line) line.returnedQty = Math.max(0, S.round3(S.num(line.returnedQty, 0) - qty));
+      }
+    });
+
+    if (sale && sale.status !== 'cancelled') {
+      const anyRet = (sale.items || []).some(l => S.num(l.returnedQty, 0) > 0);
+      const allRet = (sale.items || []).every(l => S.num(l.returnedQty, 0) >= S.num(l.qty, 0));
+      sale.status = allRet ? 'returned' : anyRet ? 'partial_return' : 'completed';
+    }
+    if (ret.refundMode === 'credit_adjust' && ret.customerId) {
+      const cust = S.state.credits.find(c => c.id === ret.customerId);
+      if (cust && Array.isArray(cust.ledger)) {
+        cust.ledger = cust.ledger.filter(l => l.refNo !== ret.returnNo);
+      }
+      if (sale) sale.balanceDue = S.round2(S.num(sale.balanceDue, 0) + S.num(ret.totalRefund, 0));
+    }
+    S.state.cashbook = S.state.cashbook.filter(cb => cb.linkedId !== ret.id);
+    S.state.salesReturns = S.state.salesReturns.filter(r => r.id !== ret.id);
+
+    S.logAudit({ category: 'sales', action: 'SALES_RETURN_DELETED', detail: `${ret.returnNo} (${S.cash(ret.totalRefund)})`, targetId: ret.id, severity: 'warn' });
+    S.persistAll(true);
+    return { ok: true };
+  }
+
   /* ---------- PRINTABLE INVOICES + OFFLINE QR CODE ---------- */
   function renderInvoiceMarkup(sale, format = 'a4') {
     const st = S.state.settings;
@@ -914,6 +994,7 @@
                     <button type="button" class="secondary btn-xs" data-inv-open="${s.id}">Invoice</button>
                     ${s.status !== 'cancelled' && s.status !== 'returned' ? `<button type="button" class="secondary btn-xs" data-ret-open="${s.id}">Return</button>` : ''}
                     ${s.status !== 'cancelled' ? `<button type="button" class="danger-soft btn-xs" data-sale-cancel="${s.id}">Cancel</button>` : ''}
+                    <button type="button" class="danger-soft btn-xs" data-sale-del="${s.id}" title="Delete bill">✕</button>
                   </div>
                 </div>
               </div>
@@ -931,6 +1012,14 @@
         const res = cancelSale(sale.id, reason);
         if (!res.ok) return S.toast(res.error, true);
         S.toast(`Cancelled ${sale.invoiceNo} & restored stock`);
+      });
+      histEl.querySelectorAll('[data-sale-del]').forEach(el => el.onclick = async () => {
+        const sale = S.state.sales.find(x => x.id === el.dataset.saleDel);
+        if (!sale) return;
+        if (!await S.askConfirm('Delete Bill', `Delete "${sale.invoiceNo}"? Unreturned stock and open credit will be reversed.`, 'Delete')) return;
+        const res = deleteSaleRecord(sale.id);
+        if (!res.ok) return S.toast(res.error, true);
+        S.toast(`Deleted ${sale.invoiceNo}`);
       });
     }
 
@@ -963,8 +1052,15 @@
     const retEl = document.getElementById('salesReturnsList');
     if (retEl) {
       retEl.innerHTML = S.state.salesReturns.length
-        ? S.state.salesReturns.slice(0, 20).map(r => `<div class="tx-item" style="cursor:default"><div><b>${S.esc(r.returnNo)} · Against ${S.esc(r.invoiceNo)}</b><div class="hint">${r.date} · ${S.esc(r.customerName)} (${S.esc(r.refundMode)})</div></div><b class="down">-${S.cash(r.totalRefund)}</b></div>`).join('')
+        ? S.state.salesReturns.slice(0, 20).map(r => `<div class="tx-item" style="cursor:default"><div><b>${S.esc(r.returnNo)} · Against ${S.esc(r.invoiceNo)}</b><div class="hint">${r.date} · ${S.esc(r.customerName)} (${S.esc(r.refundMode)})</div></div><div style="display:flex;align-items:center;gap:6px"><b class="down">-${S.cash(r.totalRefund)}</b><button type="button" class="danger-soft btn-xs" data-ret-del="${r.id}" title="Delete return">✕</button></div></div>`).join('')
         : '<p class="hint">No sales returns recorded.</p>';
+      retEl.querySelectorAll('[data-ret-del]').forEach(b => b.onclick = async () => {
+        const r = S.state.salesReturns.find(x => x.id === b.dataset.retDel);
+        if (!r || !await S.askConfirm('Delete Sales Return', `Delete "${r.returnNo}"? Returned stock & refund adjustments will be reversed.`, 'Delete')) return;
+        const res = deleteSalesReturnRecord(r.id);
+        if (!res.ok) return S.toast(res.error, true);
+        S.toast(`Deleted ${r.returnNo}`);
+      });
     }
   }
 
@@ -1167,6 +1263,8 @@
     commitSaleRecord,
     cancelSale,
     processSalesReturn,
+    deleteSaleRecord,
+    deleteSalesReturnRecord,
     renderInvoiceMarkup,
     renderPosCart,
     renderSalesView,

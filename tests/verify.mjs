@@ -258,8 +258,28 @@ resetState();
   const recOk = Auth.recoverPinWithKey(pinSet.recoveryKey, '5678');
   assert.equal(recOk.ok, true);
   assert.equal(Auth.verifyPinAttempt('5678').ok, true);
+
+  // Recent Transaction Delete (Bill, Return, Purchase) & Supplier Delete
+  const qtyBeforeDelSale = S.state.items.find(x => x.id === 'dt-1')?.quantity;
+  const retTest = Bill.processSalesReturn({ saleId: sale4.sale.id, returnQuantities: { 0: 0.5 }, refundMode: 'cash', date: '2026-12-15' });
+  assert.equal(retTest.ok, true);
+  assert.equal(Bill.deleteSalesReturnRecord(retTest.retRecord.id).ok, true);
+  assert.equal(S.state.salesReturns.length, 0);
+  assert.equal(Bill.deleteSaleRecord(sale4.sale.id).ok, true);
+  assert.equal(S.state.sales.length, 0);
+  assert.equal(S.state.items.find(x => x.id === 'dt-1')?.quantity, qtyBeforeDelSale + 1);
+
+  S.state.suppliers.push({ id: 'sup-del-1', name: 'Delete Me Vendor', outstanding: 590 });
+  S.state.items[0].supplierId = 'sup-del-1';
+  S.state.items[0].supplier = 'Delete Me Vendor';
+  S.state.purchases.push({ id: 'pur-del-1', invoiceNo: 'PINV-DEL', supplier: 'Delete Me Vendor', date: '2026-12-15', paymentStatus: 'unpaid', paidAmount: 0, total: 590, items: [{ itemId: 'dt-1', name: 'Dated Item', qty: 1 }] });
+  assert.equal(INV.deletePurchaseRecord('pur-del-1').ok, true);
+  assert.equal(S.state.suppliers.find(s => s.id === 'sup-del-1')?.outstanding, 0);
+  assert.equal(CRM.deleteSupplier('sup-del-1', 'Delete Me Vendor'), true);
+  assert.equal(S.state.suppliers.some(s => s.id === 'sup-del-1'), false);
+  assert.equal(S.state.items[0].supplier, '');
 }
-console.log('✓ V5 Purchase Date Preservation, Alt Barcodes, Merge, Bulk Ops, 4-Way Split, ITC & PIN Recovery verified');
+console.log('✓ V5 Purchase Date Preservation, Alt Barcodes, Merge, Bulk Ops, 4-Way Split, ITC, PIN Recovery & Deletes verified');
 
 await S.persistAll(false);
 // 8. Test IndexedDB Transactional Flush, Backup Save/Verify/Restore & v2->v5 Migration with Full IDB Mock

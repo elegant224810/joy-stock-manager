@@ -410,10 +410,48 @@
     const histEl = document.getElementById('purchasesHistoryList');
     if (histEl) {
       histEl.innerHTML = list.length
-        ? list.map(p => `<div class="tx-item" data-pur-open="${p.id}"><div><b>${S.esc(p.invoiceNo)} · ${S.esc(p.supplier)}</b> <span class="badge ${p.paymentStatus === 'paid' ? 'ok' : 'out'}">${S.esc(p.paymentStatus)}</span><div class="hint">${p.date} · ${(p.items || []).length} items</div></div><b class="gold">${S.cash(p.total)}</b></div>`).join('')
+        ? list.map(p => `<div class="tx-item" data-pur-open="${p.id}"><div><b>${S.esc(p.invoiceNo)} · ${S.esc(p.supplier)}</b> <span class="badge ${p.paymentStatus === 'paid' ? 'ok' : 'out'}">${S.esc(p.paymentStatus)}</span><div class="hint">${p.date} · ${(p.items || []).length} items</div></div><div style="display:flex;align-items:center;gap:6px"><b class="gold">${S.cash(p.total)}</b><button type="button" class="danger-soft btn-xs" data-pur-del="${p.id}" title="Delete purchase">✕</button></div></div>`).join('')
         : '<p class="hint">No purchase invoices recorded yet.</p>';
-      histEl.querySelectorAll('[data-pur-open]').forEach(el => el.onclick = () => openPurchaseDetail(el.dataset.purOpen));
+      histEl.querySelectorAll('[data-pur-open]').forEach(el => el.onclick = e => { if (!e.target.closest('[data-pur-del]')) openPurchaseDetail(el.dataset.purOpen); });
+      histEl.querySelectorAll('[data-pur-del]').forEach(btn => btn.onclick = async e => {
+        e.stopPropagation();
+        const p = S.state.purchases.find(x => x.id === btn.dataset.purDel);
+        if (!p || !await S.askConfirm('Delete Purchase', `Delete "${p.invoiceNo}"? Purchased stock and supplier payable balance will be reversed.`, 'Delete')) return;
+        const res = deletePurchaseRecord(p.id);
+        if (!res.ok) return S.toast(res.error, true);
+        S.toast(`Deleted ${p.invoiceNo}`);
+      });
     }
+  }
+
+  function deletePurchaseRecord(purchaseId) {
+    if (!S.hasPermission('adjustStock')) return { ok: false, error: 'Permission denied: Owner/Manager required to delete purchases.' };
+    const p = S.state.purchases.find(x => x.id === purchaseId);
+    if (!p) return { ok: false, error: 'Purchase invoice not found' };
+    if (S.isDateInClosedFY(p.date)) return { ok: false, error: 'Cannot delete purchase in a closed financial year.' };
+
+    (p.items || []).forEach(line => {
+      const qty = S.num(line.qty, 0);
+      if (qty <= 0) return;
+      const item = S.state.items.find(x => x.id === line.itemId);
+      if (item && item.productType !== 'service') {
+        const before = S.num(item.quantity, 0);
+        item.quantity = Math.max(0, S.round3(before - qty));
+        item.locations = item.locations || { 'Main Store': before };
+        item.locations['Main Store'] = Math.max(0, S.round3(S.num(item.locations['Main Store'], before) - qty));
+        S.recordStockMovement({ item, type: 'out', delta: -qty, before, after: item.quantity, reason: `Deleted Purchase ${p.invoiceNo}` });
+      }
+    });
+
+    const unpaidDue = S.round2(Math.max(0, S.num(p.total, 0) - S.num(p.paidAmount, 0)));
+    if (unpaidDue > 0 && p.supplier && CRM?.adjustSupplierPayable) {
+      CRM.adjustSupplierPayable(p.supplier, -unpaidDue);
+    }
+
+    S.state.purchases = S.state.purchases.filter(x => x.id !== p.id);
+    S.logAudit({ category: 'inventory', action: 'PURCHASE_DELETED', detail: `${p.invoiceNo} (${S.cash(p.total)})`, targetId: p.id, severity: 'warn' });
+    S.persistAll(true);
+    return { ok: true };
   }
 
   function openPurchaseDetail(id) {
@@ -734,6 +772,14 @@
       S.persistAll(true);
       openPurchaseDetail(p.id);
     });
+    document.getElementById('purchaseDeleteBtn')?.addEventListener('click', async () => {
+      const p = S.state.purchases.find(x => x.id === activePurchaseDetailId);
+      if (!p || !await S.askConfirm('Delete Purchase', `Delete "${p.invoiceNo}"? Purchased stock and supplier payable balance will be reversed.`, 'Delete')) return;
+      const res = deletePurchaseRecord(p.id);
+      if (!res.ok) return S.toast(res.error, true);
+      document.getElementById('purchaseDetailDialog').close();
+      S.toast(`Deleted ${p.invoiceNo}`);
+    });
   }
 
   const api = {
@@ -743,6 +789,8 @@
     detectDuplicateProducts,
     mergeProducts,
     printBarcodeLabels,
+    openPurchaseDetail,
+    deletePurchaseRecord,
     renderProducts,
     renderPurchases,
     wireInventoryEvents,

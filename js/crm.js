@@ -220,6 +220,27 @@
     return { ok: true, purchase };
   }
 
+  function deleteSupplier(supplierId = '', supplierName = '') {
+    const cleanName = String(supplierName || '').trim().toLowerCase();
+    const target = supplierId ? S.state.suppliers.find(s => s.id === supplierId) : S.state.suppliers.find(s => s.name.trim().toLowerCase() === cleanName);
+    const label = target?.name || supplierName || 'Supplier';
+    if (!target && !cleanName) return false;
+
+    if (target) {
+      S.state.suppliers = S.state.suppliers.filter(s => s.id !== target.id);
+    }
+    const matchName = (target?.name || supplierName || '').trim().toLowerCase();
+    S.state.items.forEach(x => {
+      if ((supplierId && x.supplierId === supplierId) || (matchName && String(x.supplier || '').trim().toLowerCase() === matchName)) {
+        x.supplierId = '';
+        x.supplier = '';
+      }
+    });
+    S.logAudit({ category: 'crm', action: 'SUPPLIER_DELETED', detail: label, targetId: supplierId || '', severity: 'warn' });
+    S.persistAll(true);
+    return true;
+  }
+
   function recordSupplierPayment(supplierId, amount, mode = 'Bank', note = '') {
     const sup = S.state.suppliers.find(s => s.id === supplierId);
     if (!sup) return false;
@@ -532,6 +553,7 @@
                 <div class="actions" style="margin-top:4px">
                   ${s.id && S.num(s.outstanding, 0) > 0 ? `<button type="button" class="primary btn-xs" data-sup-pay="${s.id}">Pay Supplier</button>` : ''}
                   <button type="button" class="secondary btn-xs" data-sup-view="${S.esc(s.name)}">Products</button>
+                  <button type="button" class="danger-soft btn-xs" data-sup-del="${S.esc(s.id || '')}" data-sup-del-name="${S.esc(s.name)}">Delete</button>
                 </div>
               </article>
             `;
@@ -543,6 +565,12 @@
         global.JoyApp?.navigate('inventory');
       });
       el.querySelectorAll('[data-sup-edit]').forEach(b => b.onclick = () => openSupplierModal(b.dataset.supEdit));
+      el.querySelectorAll('[data-sup-del]').forEach(b => b.onclick = async () => {
+        const sName = b.dataset.supDelName || 'this supplier';
+        if (!await S.askConfirm('Delete Supplier', `Remove "${sName}"? Linked products will clear their supplier field.`, 'Delete')) return;
+        deleteSupplier(b.dataset.supDel, sName);
+        S.toast(`Supplier "${sName}" deleted`);
+      });
       el.querySelectorAll('[data-sup-pay]').forEach(b => b.onclick = async () => {
         const sup = S.state.suppliers.find(x => x.id === b.dataset.supPay);
         const amtStr = await S.askPrompt('Supplier Payment (₹)', 'Enter amount paid', sup ? String(sup.outstanding || '') : '');
@@ -583,6 +611,7 @@
     document.getElementById('supplierEditId').value = id;
     const s = id ? S.state.suppliers.find(x => x.id === id) : null;
     document.getElementById('supplierFormTitle').textContent = s ? 'Edit Supplier' : 'Add Supplier';
+    document.getElementById('deleteSupplierBtn')?.classList.toggle('hidden', !s);
     if (s) {
       document.getElementById('supName').value = s.name || '';
       document.getElementById('supBusiness').value = s.business || '';
@@ -840,6 +869,16 @@
     document.getElementById('toggleSupplierFormBtn')?.addEventListener('click', () => openSupplierModal(''));
     document.getElementById('closeSupplierDialog')?.addEventListener('click', () => document.getElementById('supplierDialog').close());
     document.getElementById('cancelSupplierBtn')?.addEventListener('click', () => document.getElementById('supplierDialog').close());
+    document.getElementById('deleteSupplierBtn')?.addEventListener('click', async () => {
+      const editId = document.getElementById('supplierEditId').value;
+      const sup = S.state.suppliers.find(x => x.id === editId);
+      const sName = sup?.name || document.getElementById('supName').value || 'Supplier';
+      if (!editId && !sName) return;
+      if (!await S.askConfirm('Delete Supplier', `Remove "${sName}"? Linked products will clear their supplier field.`, 'Delete')) return;
+      deleteSupplier(editId, sName);
+      document.getElementById('supplierDialog').close();
+      S.toast(`Supplier "${sName}" deleted`);
+    });
     document.getElementById('supplierSearch')?.addEventListener('input', renderSuppliers);
     document.getElementById('supplierForm')?.addEventListener('submit', e => {
       e.preventDefault();
@@ -947,6 +986,7 @@
     createPurchaseOrder,
     convertPoToGrn,
     adjustSupplierPayable,
+    deleteSupplier,
     recordSupplierPayment,
     getWarrantyStatus,
     addWarrantyRecord,
